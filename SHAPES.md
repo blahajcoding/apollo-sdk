@@ -306,3 +306,13 @@ All Phase 2 endpoints below were recovered from `decompiled_all.c` and verified 
 - Live check: each observed `stories[].poll` contained only `question`, `options`, `x`, `y`, `scale`, `rotation`, and `aspect`. No separate `results` or `selected` fields were observed on story objects.
 - `listStories()` and `apollo_list_stories` preserve any additional poll or story fields returned by the API. `StoryPoll` includes optional `closed`, `choice`, and `counts`.
 - `apollo_list_stories` with `includePollResults: true` fetches `GET /stories/{storyId}/poll` for each poll and merges the result into `story.poll`. Individual failures are listed in `pollResultsErrors`.
+
+## Story media
+
+### 29. `GET /stories/{storyId}` and `GET /stories/{storyId}/video` (`apollo_get_story_media`) — Verified live
+- Both require `Authorization: Bearer <session_token>` and return raw binary media, not JSON.
+- `GET /stories/{storyId}` for a photo story returns `200 image/jpeg`.
+- For a video story (`video: 1`), `GET /stories/{storyId}` returns a still image (`200 image/jpeg`). `GET /stories/{storyId}/video` returns the video (`200 video/mp4`).
+- `getStoryMedia()` looks up the story in `GET /state` and automatically selects the video endpoint when the story has a video. With `thumbnailOnly: true`, or when the story is not in the returned state, it uses `GET /stories/{storyId}`.
+- The SDK returns bytes, content type, and a file extension. Error responses are decoded as the usual `{ "error": "..." }`.
+- The MCP tool returns inline base64: `image` content for images and an embedded binary `resource` for videos, preceded by text metadata (`storyId`, `contentType`, `extension`, `size`).

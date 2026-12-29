@@ -14,6 +14,7 @@ export const PHASE1_READ_ONLY_TOOL_NAMES = [
   "apollo_find_user",
   "apollo_list_notifications",
   "apollo_list_notes",
+  "apollo_get_story_media",
 ] as const;
 
 export const PHASE2_MUTATING_TOOL_NAMES = [
@@ -296,6 +297,62 @@ export function registerApolloReadTools(server: McpServer, client: ApolloClient)
     async ({ forceRefresh }) => {
       const notes = await client.listNotes({ forceRefresh });
       return jsonResult({ count: notes.length, notes });
+    },
+  );
+
+  server.tool(
+    "apollo_get_story_media",
+    "Fetch an Apollo Social story's photo or video. Video stories return the full video, or a still image if thumbnailOnly is true. Returns metadata plus inline MCP content: images as base64 image content, videos as a base64 embedded resource. No files are written.",
+    {
+      storyId: z.string().min(1).describe("Story ID (from apollo_list_stories)."),
+      thumbnailOnly: z
+        .boolean()
+        .optional()
+        .describe("Set true to return the still image of a video story instead of the full video. Photo stories return their photo."),
+    },
+    readOnlyAnnotations,
+    async ({ storyId, thumbnailOnly }) => {
+      try {
+        const media = await client.getStoryMedia(storyId, { thumbnailOnly: thumbnailOnly === true });
+        const size = media.data.byteLength;
+        if (size > 20 * 1024 * 1024) {
+          throw new Error(
+            "Story media is larger than the MCP limit of 20 MiB. Use thumbnailOnly to get a still image, or use the SDK to download the full media.",
+          );
+        }
+        const base64 = Buffer.from(media.data.buffer, media.data.byteOffset, media.data.byteLength).toString("base64");
+        const metadata = {
+          type: "text" as const,
+          text: JSON.stringify(
+            { storyId, contentType: media.contentType, extension: media.extension, size },
+            null,
+            2,
+          ),
+        };
+        if (media.contentType.startsWith("image/")) {
+          return {
+            content: [metadata, { type: "image" as const, data: base64, mimeType: media.contentType }],
+          };
+        }
+        return {
+          content: [
+            metadata,
+            {
+              type: "resource" as const,
+              resource: {
+                uri: "apollo://stories/" + encodeURIComponent(storyId) + "." + media.extension,
+                mimeType: media.contentType,
+                blob: base64,
+              },
+            },
+          ],
+        };
+      } catch (err) {
+        return {
+          isError: true,
+          content: [{ type: "text" as const, text: err instanceof Error ? err.message : String(err) }],
+        };
+      }
     },
   );
 }

@@ -1,5 +1,6 @@
 import { parseAppleMusicSongLink } from "./song-links.js";
 import crypto from "node:crypto";
+import { toStoryMedia } from "./media.js";
 import {
   ApolloApiError,
   ApolloHttpTransport,
@@ -38,6 +39,8 @@ import type {
   StoryPollResult,
   StoryPollReadResult,
   StoryViewersResponse,
+  StoryMedia,
+  GetStoryMediaOptions,
   UserProfile,
 } from "./types.js";
 
@@ -578,6 +581,26 @@ export class ApolloClient {
       throw new Error(`POST /stories/${normalizedId} (delete) returned an invalid payload.`);
     }
     return res.data;
+  }
+
+  /**
+   * Fetch a story's photo or video. Photos use GET /stories/{id};
+   * video stories use GET /stories/{id}/video, while GET /stories/{id} returns their still image.
+   */
+  async getStoryMedia(storyId: string, options: GetStoryMediaOptions = {}): Promise<StoryMedia> {
+    if (typeof storyId !== "string" || !storyId.trim() || storyId === "." || storyId === "..") {
+      throw new Error("getStoryMedia requires a valid non-empty storyId.");
+    }
+    let path = "/stories/" + encodeURIComponent(storyId);
+    if (!options.thumbnailOnly) {
+      const state = await this.ensureState();
+      const story = (state.stories ?? []).find(
+        (item) => item.id.toLowerCase() === storyId.toLowerCase(),
+      );
+      if (story?.video) path += "/video";
+    }
+    const res = await this.transport.requestBinary(path);
+    return toStoryMedia(res.data, res.contentType);
   }
 
   /** GET /stories/{storyId}/viewers — list users who viewed one of your stories. */

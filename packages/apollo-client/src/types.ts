@@ -462,3 +462,17 @@ export interface VoteNoteResponse {
 export interface DeleteNoteResponse {
   ok: true;
 }
+
+export interface StoryMedia {
+  /** Raw media bytes. */
+  data: Uint8Array;
+  /** MIME type without parameters, e.g. image/jpeg or video/mp4. */
+  contentType: string;
+  /** File extension without a leading dot, e.g. jpg or mp4. */
+  extension: string;
+}
+
+export interface GetStoryMediaOptions {
+  /** Return the still image from GET /stories/{id}, even for a video story. */
+  thumbnailOnly?: boolean;
+}

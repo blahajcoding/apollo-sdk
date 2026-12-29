@@ -152,4 +152,46 @@ export class ApolloHttpTransport {
       clearTimeout(timer);
     }
   }
+  /** GET a binary response without decoding or JSON-parsing a successful body. */
+  async requestBinary(path: string): Promise<{ data: Uint8Array; contentType: string }> {
+    if (!this.token) {
+      throw new Error("ApolloClient requires a session bearer token (set APOLLO_SESSION_TOKEN or pass token).");
+    }
+    const controller = new AbortController();
+    const timeoutMs = path.endsWith("/video") ? VIDEO_TIMEOUT_MS : this.defaultTimeoutMs;
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await this.fetchImpl(joinUrl(this.baseUrl, path), {
+        method: "GET",
+        headers: {
+          Accept: "image/*, video/*, */*",
+          "User-Agent": this.userAgent,
+          Authorization: "Bearer " + this.token,
+        },
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        const raw = await response.text();
+        let parsed: unknown = raw.length > 0 ? raw : null;
+        try {
+          if (raw.length > 0) parsed = JSON.parse(raw);
+        } catch {
+          // Keep non-JSON error bodies as text.
+        }
+        throw new ApolloApiError({
+          status: response.status,
+          path,
+          apiMessage: isRecord(parsed) && typeof parsed.error === "string" ? parsed.error : null,
+          body: parsed,
+        });
+      }
+      return {
+        data: new Uint8Array(await response.arrayBuffer()),
+        contentType: response.headers.get("Content-Type") ?? "application/octet-stream",
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
 }

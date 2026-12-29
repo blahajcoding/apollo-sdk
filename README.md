@@ -4,7 +4,7 @@ Unofficial TypeScript client SDK (`@blahajcoding/apollo-client`) and Model Conte
 
 > **Disclaimer:** This project is **unofficial** and was produced by reverse-engineering the Apollo Social iOS app. It is **not affiliated with, endorsed by, or supported by Apollo Social or its author**. The API is private and may change without notice.
 
-The MCP server supports both **stdio** and **Streamable HTTP** transports and exposes **28 tools** across reading, messaging, stories (including polls and Apple Music song mentions), notes, friends, events, profile, and bio.
+The MCP server supports both **stdio** and **Streamable HTTP** transports and exposes **29 tools** across reading, messaging, stories (including polls and Apple Music song mentions), notes, friends, events, profile, and bio.
 
 - API wire shapes: [SHAPES.md](./SHAPES.md)
 - Authentication (Google OAuth PKCE, session tokens, HTTP auth): [AUTH.md](./AUTH.md)
@@ -57,6 +57,12 @@ const notes = await client.listNotes();
 console.log(notes);
 ```
 
+### Story media
+
+`client.getStoryMedia(storyId)` returns `{ data, contentType, extension }`, where `data` is a `Uint8Array`. It checks `GET /state` to determine whether the story is a video: photos are fetched from `GET /stories/{storyId}`, and videos from `GET /stories/{storyId}/video`. Pass `{ thumbnailOnly: true }` as the second argument to get the still image from `GET /stories/{storyId}`.
+
+`apollo_get_story_media` returns a text block with the story ID, content type, extension, and size, followed by the media itself as inline base64. Images use MCP `image` content; videos use an embedded `resource` with a binary `blob`. This works for remote MCP clients over the tunnel. The MCP tool limits media to 20 MiB; the SDK has no such limit.
+
 ### Story polls
 
 `client.votePoll(storyId, choice)` votes on another user's story poll using a zero-based option index and returns `{ closed, choice, counts }`. Apollo does not allow voting in your own poll. `client.getPollResults(storyId)` reads the poll without voting; callers who have not voted may see only `{ closed }`. `GET /state` returns the poll definition but was not observed to include tallies. In the MCP, `apollo_list_stories` with `includePollResults: true` merges the fetched results into each story's `poll`.
@@ -69,11 +75,11 @@ console.log(notes);
 
 ## MCP server
 
-28 tools:
+29 tools:
 
 | Area | Tools |
 |---|---|
-| Read | `apollo_get_me`, `apollo_list_chats`, `apollo_read_chat`, `apollo_list_stories`, `apollo_get_story_viewers`, `apollo_list_events`, `apollo_get_profile`, `apollo_find_user`, `apollo_list_notifications`, `apollo_list_notes` |
+| Read | `apollo_get_me`, `apollo_list_chats`, `apollo_read_chat`, `apollo_list_stories`, `apollo_get_story_viewers`, `apollo_get_story_media`, `apollo_list_events`, `apollo_get_profile`, `apollo_find_user`, `apollo_list_notifications`, `apollo_list_notes` |
 | Messaging | `apollo_send_message`, `apollo_react_message`, `apollo_unsend_message` |
 | Stories | `apollo_create_story` (photo/text, optional poll, optional Apple Music `songLink`), `apollo_vote_poll`, `apollo_delete_story` |
 | Notes | `apollo_set_note`, `apollo_vote_note`, `apollo_delete_note` |
@@ -81,7 +87,7 @@ console.log(notes);
 | Profile | `apollo_set_profile`, `apollo_set_bio` |
 | Events | `apollo_create_event`, `apollo_rsvp_event`, `apollo_cancel_event` |
 
-Pass `--read-only` or set `APOLLO_READ_ONLY=1` to expose only the 10 read-only tools.
+Pass `--read-only` or set `APOLLO_READ_ONLY=1` to expose only the 11 read-only tools.
 
 ### stdio (default)
 
@@ -110,7 +116,7 @@ node packages/apollo-mcp/dist/src/index.js --http
 | `APOLLO_MCP_PORT` | `8765` | Listen port |
 | `APOLLO_MCP_PATH` | `/mcp` | MCP endpoint path |
 | `APOLLO_MCP_AUTH_TOKEN` | unset | If set, `/mcp` requires `Authorization: Bearer <token>`. If unset, no inbound auth is enforced. |
-| `APOLLO_READ_ONLY` | unset | Set to `1` (or pass `--read-only`) for the 10 read-only tools |
+| `APOLLO_READ_ONLY` | unset | Set to `1` (or pass `--read-only`) for the 11 read-only tools |
 | `APOLLO_API_BASE_URL` | `https://friends-mobile-api.asherdipps.chatgpt.site` | Override the upstream API base URL |
 
 ## Develop
