@@ -13,6 +13,7 @@ export const PHASE1_READ_ONLY_TOOL_NAMES = [
   "apollo_get_profile",
   "apollo_find_user",
   "apollo_list_notifications",
+  "apollo_list_notes",
 ] as const;
 
 export const PHASE2_MUTATING_TOOL_NAMES = [
@@ -27,6 +28,8 @@ export const PHASE2_MUTATING_TOOL_NAMES = [
   "apollo_cancel_friend",
   "apollo_set_profile",
   "apollo_set_bio",
+  "apollo_set_note",
+  "apollo_vote_note",
 ] as const;
 
 export const PHASE3_EVENT_TOOL_NAMES = [
@@ -241,6 +244,22 @@ export function registerApolloReadTools(server: McpServer, client: ApolloClient)
     async ({ newFirst, before, skip }) => {
       const history = await client.listNotifications({ newFirst, before, skip });
       return jsonResult(history);
+    },
+  );
+
+  server.tool(
+    "apollo_list_notes",
+    "List your own and your friends' active Apollo Social notes via GET /state. Each note has an id, owner, text, expiration (Unix seconds), score, and your vote.",
+    {
+      forceRefresh: z
+        .boolean()
+        .optional()
+        .describe("Set true to bypass the cached ETag and fetch a fresh state snapshot."),
+    },
+    readOnlyAnnotations,
+    async ({ forceRefresh }) => {
+      const notes = await client.listNotes({ forceRefresh });
+      return jsonResult({ count: notes.length, notes });
     },
   );
 }
@@ -491,6 +510,56 @@ export function registerApolloMutatingTools(server: McpServer, client: ApolloCli
     async ({ bio }) => {
       const result = await client.setBio(bio);
       return jsonResult({ ok: result.ok, bioMentions: result.bioMentions });
+    },
+  );
+
+  server.tool(
+    "apollo_set_note",
+    "Publish your Apollo Social note (1–60 characters) via POST /me/note. The note expires after about 24 hours and cannot be deleted. If a note already exists, this returns an error and you must wait for the existing note to expire.",
+    {
+      text: z
+        .string()
+        .min(1)
+        .max(60, "Write a note of up to 60 characters.")
+        .refine((value) => value.trim().length > 0, {
+          message: "Write a non-empty note of up to 60 characters.",
+        })
+        .describe("Note text, 1–60 characters. Cannot be empty or deleted before it expires."),
+    },
+    writeAnnotations,
+    async ({ text }) => {
+      try {
+        const note = await client.setNote(text);
+        return jsonResult({ note });
+      } catch (err) {
+        return {
+          isError: true,
+          content: [{ type: "text" as const, text: err instanceof Error ? err.message : String(err) }],
+        };
+      }
+    },
+  );
+
+  server.tool(
+    "apollo_vote_note",
+    "Vote on another user's Apollo Social note via POST /notes/{noteId}/vote. vote 1 = upvote (verified). -1 = downvote and 0 = clear your vote; both -1 and 0 are inferred and unverified. You cannot vote on your own note.",
+    {
+      noteId: z.string().min(1).describe("Note ID (from apollo_list_notes)."),
+      vote: z
+        .union([z.literal(1), z.literal(-1), z.literal(0)])
+        .describe("1 = upvote (verified). -1 = downvote (unverified). 0 = clear vote (unverified). Only 1 is confirmed."),
+    },
+    { ...writeAnnotations, idempotentHint: true },
+    async ({ noteId, vote }) => {
+      try {
+        const result = await client.voteNote(noteId, vote);
+        return jsonResult({ noteId, ...result });
+      } catch (err) {
+        return {
+          isError: true,
+          content: [{ type: "text" as const, text: err instanceof Error ? err.message : String(err) }],
+        };
+      }
     },
   );
 

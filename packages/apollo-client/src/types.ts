@@ -220,6 +220,7 @@ export interface AppState {
   outgoing: UserProfile[];
   blocked: UserProfile[];
   stories: Story[];
+  notes?: Note[];
   rooms: Room[];
   notifications: NotificationItem[];
   unseenNotifications: number;
@@ -413,4 +414,28 @@ export interface RsvpEventOptions {
 export interface CancelEventOptions {
   eventId: string;
   revision?: number;
+}
+
+/** 1 = upvote (verified). -1 = downvote and 0 = clear vote (inferred, unverified). */
+export type NoteVote = 1 | -1 | 0;
+
+/** A short note from the current user or a friend. Notes expire automatically. */
+export interface Note {
+  id: string;
+  owner: string;
+  text: string;
+  /** Expiration time as a Unix timestamp in seconds (about 24 hours after creation). */
+  expires: number;
+  score: number;
+  /** The current user's vote; 0 when the user has not voted. */
+  vote: number;
+}
+
+export interface SetNoteResponse {
+  note: Note;
+}
+
+export interface VoteNoteResponse {
+  score: number;
+  vote: number;
 }

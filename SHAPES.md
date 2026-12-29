@@ -52,7 +52,7 @@ Static analysis of `Friends` (`com.asherdipps.Friends.dev`, v1.0.2 build 17) fro
   - `X-Huddle-Room: <lowercased-room-uuid>` (optional; asks server to include fresh messages/state for that room)
 - **Important note on `GET /rooms`, `GET /stories`, `GET /events`:** Static analysis confirms **no standalone `GET /rooms`, `GET /stories`, or `GET /events` endpoints exist in the binary**. The app obtains all three lists from `GET /state` (`.rooms`, `.stories`, `.events`). Accordingly, `listRooms()`, `listStories()`, and `listEvents()` wrap `pollState()` with ETag caching.
 - **Response (`AppState`, `FD#444` / `FD#465`):**
-  - Core arrays: `friends`, `incoming`, `outgoing`, `blocked`, `stories`, `rooms`, `notifications`, `unseenNotifications`, `events`
+  - Core arrays: `friends`, `incoming`, `outgoing`, `blocked`, `stories`, `notes`, `rooms`, `notifications`, `unseenNotifications`, `events`
   - Optional metadata: `blast`, `profilePrivacy`, `role`
   - Feature flags: `canCancelEvents`, `canRetryStories`, `receiptRoutes`, `canReportMessages`, `canReportProfiles`, `canReportEvents`, `storyCards`, `chatVideos`, `groupDetails`, `publicGroups`, `chatActivity`, `messageControls`, `lastAttended`, `musicEnabled`
 
@@ -265,3 +265,23 @@ All Phase 2 endpoints below were recovered from `decompiled_all.c` and verified 
 - **Response:** `{"ok":true,"bioMentions":[...]}`. @username mentions are parsed server-side.
 - An empty string `{"bio":""}` clears the bio.
 - `PUT /me` silently ignores `bio`. Read the bio back from the top-level `bio` and `bioMentions` fields of `GET /profiles/{userId}`.
+
+## Notes
+
+### 24. `GET /state` — `notes` (`apollo_list_notes`) — Verified live
+- **Response field:** top-level `notes` array containing your own note and your friends' notes.
+- **Note fields:** `id`, `owner` (user UUID), `text`, `expires`, `score`, and `vote`.
+- `expires` is a Unix timestamp in seconds, about 24 hours after creation. `vote` is the current user's vote (0 initially).
+- `listNotes()` reuses `GET /state` with ETag caching.
+
+### 25. `POST /me/note` (`apollo_set_note`) — Verified live
+- **Body:** `{"text":"..."}` — non-empty, up to 60 characters. Only the `text` key is accepted; empty or invalid text returns `{"error":"Write a note of up to 60 characters."}`, and extra keys return `{"error":"Check your note."}`.
+- **Response:** `{"note":<Note>}`, with the Note shape above.
+- Posting when a note already exists returns `{"error":"Your note changed. Reopen it to try again."}`. `setNote()` surfaces this as an error without retrying; wait until the existing note expires.
+- There is no delete endpoint. Notes expire automatically after about 24 hours.
+
+### 26. `POST /notes/{noteId}/vote` (`apollo_vote_note`)
+- **Body:** `{"vote":1}` (upvote) — **verified live**.
+- **Response:** `{"score":1,"vote":1}` — the updated score and the current user's vote.
+- **Inferred, unverified:** `-1` (downvote) and `0` (clear vote). Both are accepted by the SDK and MCP, but only `1` is confirmed.
+- Voting on your own note returns `{"error":"That note is no longer available"}`.

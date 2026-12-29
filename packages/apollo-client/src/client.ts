@@ -1,6 +1,7 @@
 import { parseAppleMusicSongLink } from "./song-links.js";
 import crypto from "node:crypto";
 import {
+  ApolloApiError,
   ApolloHttpTransport,
   DEFAULT_APOLLO_BASE_URL,
   type FetchLike,
@@ -15,6 +16,10 @@ import type {
   LinkAction,
   LoginRequest,
   MeetupEvent,
+  Note,
+  NoteVote,
+  SetNoteResponse,
+  VoteNoteResponse,
   NotificationsHistoryResponse,
   OkResponse,
   PollStateResult,
@@ -338,6 +343,93 @@ export class ApolloClient {
     });
     if (!res.data || !isRecord(res.data)) {
       throw new Error(`POST /rooms/${normalizedId}/history returned an invalid payload.`);
+    }
+    return res.data;
+  }
+
+  /** List your own and your friends' active notes via GET /state. */
+  async listNotes(options: { forceRefresh?: boolean } = {}): Promise<Note[]> {
+    const state = await this.ensureState(options);
+    if (state.notes === undefined || state.notes === null) return [];
+    if (!Array.isArray(state.notes)) {
+      throw new Error("GET /state returned an invalid notes payload.");
+    }
+    return state.notes;
+  }
+
+  /**
+   * POST /me/note — publish a note of 1–60 characters. Notes expire after about 24 hours.
+   * There is no delete endpoint, and posting while a note exists reports a conflict.
+   */
+  async setNote(text: string): Promise<Note> {
+    if (typeof text !== "string" || !text.trim() || text.length > 60) {
+      throw new Error("setNote requires a non-empty note of up to 60 characters.");
+    }
+
+    const conflict = (status: number, path: string, body: unknown) =>
+      new ApolloApiError({
+        status,
+        path,
+        apiMessage:
+          "Your note changed. Reopen it to try again. A note already exists and cannot be changed through this client until it expires (about 24 hours after creation).",
+        body,
+      });
+
+    let res;
+    try {
+      res = await this.transport.request<SetNoteResponse>({
+        method: "POST",
+        path: "/me/note",
+        body: { text },
+      });
+    } catch (err) {
+      if (
+        err instanceof ApolloApiError &&
+        err.apiMessage?.includes("Your note changed. Reopen it to try again.")
+      ) {
+        throw conflict(err.status, err.path, err.body);
+      }
+      throw err;
+    }
+
+    const data: unknown = res.data;
+    if (
+      isRecord(data) &&
+      typeof data.error === "string" &&
+      data.error.includes("Your note changed. Reopen it to try again.")
+    ) {
+      throw conflict(res.status, "/me/note", data);
+    }
+    if (!isRecord(data) || !isRecord(data.note) || typeof data.note.id !== "string") {
+      throw new Error("POST /me/note returned an invalid payload.");
+    }
+    return data.note as unknown as Note;
+  }
+
+  /**
+   * POST /notes/{noteId}/vote — vote on another user's note.
+   * Only 1 (upvote) is verified live. -1 (downvote) and 0 (clear vote) are inferred and unverified.
+   */
+  async voteNote(noteId: string, vote: number): Promise<VoteNoteResponse> {
+    if (typeof noteId !== "string" || !noteId.trim() || noteId === "." || noteId === "..") {
+      throw new Error("voteNote requires a valid non-empty noteId.");
+    }
+    if (vote !== 1 && vote !== -1 && vote !== 0) {
+      throw new Error("voteNote requires vote to be 1 (upvote), -1 (downvote), or 0 (clear vote).");
+    }
+    const path = "/notes/" + encodeURIComponent(noteId) + "/vote";
+    const res = await this.transport.request<VoteNoteResponse>({
+      method: "POST",
+      path,
+      body: { vote: vote as NoteVote },
+    });
+    if (
+      !res.data ||
+      !isRecord(res.data) ||
+      typeof res.data.score !== "number" ||
+      typeof res.data.vote !== "number"
+    ) {
+      throw new Error("POST " + path + " returned an invalid payload.");
     }
     return res.data;
   }

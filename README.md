@@ -4,7 +4,7 @@ Unofficial TypeScript client SDK (`@blahajcoding/apollo-client`) and Model Conte
 
 > **Disclaimer:** This project is **unofficial** and was produced by reverse-engineering the Apollo Social iOS app. It is **not affiliated with, endorsed by, or supported by Apollo Social or its author**. The API is private and may change without notice.
 
-The MCP server supports both **stdio** and **Streamable HTTP** transports and exposes **23 tools** across reading, messaging, stories (including polls and Apple Music song mentions), friends, events, profile, and bio.
+The MCP server supports both **stdio** and **Streamable HTTP** transports and exposes **26 tools** across reading, messaging, stories (including polls and Apple Music song mentions), notes, friends, events, profile, and bio.
 
 - API wire shapes: [SHAPES.md](./SHAPES.md)
 - Authentication (Google OAuth PKCE, session tokens, HTTP auth): [AUTH.md](./AUTH.md)
@@ -52,24 +52,32 @@ await client.createStory({
 });
 
 await client.setBio("building with the unofficial Apollo SDK");
+
+const notes = await client.listNotes();
+console.log(notes);
 ```
+
+### Notes
+
+`client.setNote(text)` publishes a note of 1–60 characters, `client.listNotes()` lists your own and your friends' notes, and `client.voteNote(noteId, vote)` votes on another user's note. Notes expire automatically after about 24 hours; there is no delete endpoint. If you already have a note, `setNote` reports an error and you need to wait until the existing note expires. Only vote `1` (upvote) has been confirmed live; `-1` (downvote) and `0` (clear vote) are inferred and unverified.
 
 `ApolloClient` sends `User-Agent: curl/8.4.0` by default, because the API's Cloudflare layer rejects some default HTTP library user agents. See [AUTH.md](./AUTH.md) for how to obtain a session token.
 
 ## MCP server
 
-23 tools:
+26 tools:
 
 | Area | Tools |
 |---|---|
-| Read | `apollo_get_me`, `apollo_list_chats`, `apollo_read_chat`, `apollo_list_stories`, `apollo_get_story_viewers`, `apollo_list_events`, `apollo_get_profile`, `apollo_find_user`, `apollo_list_notifications` |
+| Read | `apollo_get_me`, `apollo_list_chats`, `apollo_read_chat`, `apollo_list_stories`, `apollo_get_story_viewers`, `apollo_list_events`, `apollo_get_profile`, `apollo_find_user`, `apollo_list_notifications`, `apollo_list_notes` |
 | Messaging | `apollo_send_message`, `apollo_react_message`, `apollo_unsend_message` |
 | Stories | `apollo_create_story` (photo/text, optional poll, optional Apple Music `songLink`), `apollo_delete_story` |
+| Notes | `apollo_set_note`, `apollo_vote_note` |
 | Friends | `apollo_add_friend`, `apollo_accept_friend`, `apollo_decline_friend`, `apollo_cancel_friend` |
 | Profile | `apollo_set_profile`, `apollo_set_bio` |
 | Events | `apollo_create_event`, `apollo_rsvp_event`, `apollo_cancel_event` |
 
-Pass `--read-only` or set `APOLLO_READ_ONLY=1` to expose only the 9 read-only tools.
+Pass `--read-only` or set `APOLLO_READ_ONLY=1` to expose only the 10 read-only tools.
 
 ### stdio (default)
 
@@ -98,7 +106,7 @@ node packages/apollo-mcp/dist/src/index.js --http
 | `APOLLO_MCP_PORT` | `8765` | Listen port |
 | `APOLLO_MCP_PATH` | `/mcp` | MCP endpoint path |
 | `APOLLO_MCP_AUTH_TOKEN` | unset | If set, `/mcp` requires `Authorization: Bearer <token>`. If unset, no inbound auth is enforced. |
-| `APOLLO_READ_ONLY` | unset | Set to `1` (or pass `--read-only`) for the 9 read-only tools |
+| `APOLLO_READ_ONLY` | unset | Set to `1` (or pass `--read-only`) for the 10 read-only tools |
 | `APOLLO_API_BASE_URL` | `https://friends-mobile-api.asherdipps.chatgpt.site` | Override the upstream API base URL |
 
 ## Develop
