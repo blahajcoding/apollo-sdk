@@ -285,3 +285,20 @@ All Phase 2 endpoints below were recovered from `decompiled_all.c` and verified 
 - **Response:** `{"score":1,"vote":1}` — the updated score and the current user's vote.
 - **Inferred, unverified:** `-1` (downvote) and `0` (clear vote). Both are accepted by the SDK and MCP, but only `1` is confirmed.
 - Voting on your own note returns `{"error":"That note is no longer available"}`.
+
+## Story poll results and voting
+
+### 27. `POST /stories/{storyId}/poll` (`apollo_vote_poll`)
+- **Body:** `{"choice": <zero-based option index>}`.
+- **Expected response (from static analysis):** `{ "closed": boolean, "choice": number, "counts": number[] }`. `closed` indicates whether voting has ended, `choice` is the caller's selected option, and `counts` contains the vote count for each option.
+- **Verified live:** Voting on your own story poll returns HTTP 403 `{"error":"You can’t vote in your own poll."}`.
+
+### 28. `GET /stories/{storyId}/poll` — Verified live
+- Reads poll results without casting a vote.
+- For the poll's author, returns `{ "closed": boolean, "counts": number[] }`.
+- Before voting, another user receives `{ "closed": boolean }` without counts or a choice.
+
+### `GET /state` — story polls
+- Live check: each observed `stories[].poll` contained only `question`, `options`, `x`, `y`, `scale`, `rotation`, and `aspect`. No separate `results` or `selected` fields were observed on story objects.
+- `listStories()` and `apollo_list_stories` preserve any additional poll or story fields returned by the API. `StoryPoll` includes optional `closed`, `choice`, and `counts`.
+- `apollo_list_stories` with `includePollResults: true` fetches `GET /stories/{storyId}/poll` for each poll and merges the result into `story.poll`. Individual failures are listed in `pollResultsErrors`.

@@ -19,7 +19,7 @@ describe("apollo-mcp Phase 1 read-only server", () => {
 
     assert.deepEqual(registered, [...PHASE1_READ_ONLY_TOOL_NAMES]);
     assert.equal(registered.length, 10);
-    const forbiddenTools: readonly string[] = ["apollo_set_note", "apollo_vote_note", "apollo_send_message", "apollo_react_message", "apollo_unsend_message"];
+    const forbiddenTools: readonly string[] = ["apollo_set_note", "apollo_vote_note", "apollo_vote_poll", "apollo_send_message", "apollo_react_message", "apollo_unsend_message"];
     for (const forbidden of forbiddenTools) {
       assert.ok(!new Set<string>(registered).has(forbidden));
     }
@@ -111,7 +111,7 @@ import path from "node:path";
 import { ALL_TOOL_NAMES, PHASE2_MUTATING_TOOL_NAMES, registerApolloTools } from "../src/tools.js";
 
 describe("apollo-mcp Phase 2 full server (read + mutating)", () => {
-  it("registers all 26 tools (10 read-only + 13 Phase 2 + 3 Phase 3 event tools)", () => {
+  it("registers all 27 tools (10 read-only + 14 Phase 2 + 3 Phase 3 event tools)", () => {
     const registered: string[] = [];
     const fakeServer = {
       tool(name: string) {
@@ -123,8 +123,8 @@ describe("apollo-mcp Phase 2 full server (read + mutating)", () => {
     registerApolloTools(fakeServer, client);
 
     assert.deepEqual(registered, [...ALL_TOOL_NAMES]);
-    assert.equal(PHASE2_MUTATING_TOOL_NAMES.length, 13);
-    assert.equal(registered.length, 26);
+    assert.equal(PHASE2_MUTATING_TOOL_NAMES.length, 14);
+    assert.equal(registered.length, 27);
   });
 
   it("executes all 10 Phase 2 mutating tool handlers against mocked fetch", async () => {

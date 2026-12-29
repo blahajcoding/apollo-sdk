@@ -30,6 +30,7 @@ export const PHASE2_MUTATING_TOOL_NAMES = [
   "apollo_set_bio",
   "apollo_set_note",
   "apollo_vote_note",
+  "apollo_vote_poll",
 ] as const;
 
 export const PHASE3_EVENT_TOOL_NAMES = [
@@ -144,16 +145,50 @@ export function registerApolloReadTools(server: McpServer, client: ApolloClient)
 
   server.tool(
     "apollo_list_stories",
-    "List active Apollo Social stories (author, text, poll, viewed status, view count) via GET /state.",
+    "List active Apollo Social stories (author, text, poll, viewed status, view count) via GET /state. Story state usually omits poll tallies; set includePollResults to fetch them without voting.",
     {
       forceRefresh: z
         .boolean()
         .optional()
         .describe("Set true to bypass the cached ETag and fetch a fresh state snapshot."),
+      includePollResults: z
+        .boolean()
+        .optional()
+        .describe("Set true to fetch poll results into each story's poll without voting (one extra request per poll)."),
     },
     readOnlyAnnotations,
-    async ({ forceRefresh }) => {
+    async ({ forceRefresh, includePollResults }) => {
       const stories = await client.listStories({ forceRefresh });
+      if (includePollResults) {
+        const enriched = [...stories];
+        const indexes = enriched.flatMap((story, index) => (story.poll ? [index] : []));
+        let next = 0;
+        const failures = new Map<number, { storyId: string; error: string }>();
+        await Promise.all(
+          Array.from({ length: Math.min(5, indexes.length) }, async () => {
+            while (next < indexes.length) {
+              const index = indexes[next++]!;
+              const story = enriched[index]!;
+              try {
+                const result = await client.getPollResults(story.id);
+                enriched[index] = { ...story, poll: { ...story.poll, ...result } };
+              } catch (err) {
+                // A story may expire or become unavailable between the two requests.
+                failures.set(index, {
+                  storyId: story.id,
+                  error: err instanceof Error ? err.message : String(err),
+                });
+              }
+            }
+          }),
+        );
+        const pollResultsErrors = [...failures.entries()].sort(([a], [b]) => a - b).map(([, value]) => value);
+        return jsonResult({
+          count: enriched.length,
+          stories: enriched,
+          ...(pollResultsErrors.length > 0 ? { pollResultsErrors } : {}),
+        });
+      }
       return jsonResult({ count: stories.length, stories });
     },
   );
@@ -554,6 +589,32 @@ export function registerApolloMutatingTools(server: McpServer, client: ApolloCli
       try {
         const result = await client.voteNote(noteId, vote);
         return jsonResult({ noteId, ...result });
+      } catch (err) {
+        return {
+          isError: true,
+          content: [{ type: "text" as const, text: err instanceof Error ? err.message : String(err) }],
+        };
+      }
+    },
+  );
+
+  server.tool(
+    "apollo_vote_poll",
+    "Vote on another user's Apollo Social story poll via POST /stories/{storyId}/poll. Returns the current results: closed, choice, and counts. You cannot vote in your own poll.",
+    {
+      storyId: z.string().min(1).describe("Story ID of a story with a poll (from apollo_list_stories)."),
+      choice: z
+        .number()
+        .int()
+        .min(0)
+        .max(3)
+        .describe("Zero-based index of the poll option (0 is the first option)."),
+    },
+    { ...writeAnnotations, idempotentHint: true },
+    async ({ storyId, choice }) => {
+      try {
+        const result = await client.votePoll(storyId, choice);
+        return jsonResult({ storyId, ...result });
       } catch (err) {
         return {
           isError: true,

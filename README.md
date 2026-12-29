@@ -4,7 +4,7 @@ Unofficial TypeScript client SDK (`@blahajcoding/apollo-client`) and Model Conte
 
 > **Disclaimer:** This project is **unofficial** and was produced by reverse-engineering the Apollo Social iOS app. It is **not affiliated with, endorsed by, or supported by Apollo Social or its author**. The API is private and may change without notice.
 
-The MCP server supports both **stdio** and **Streamable HTTP** transports and exposes **26 tools** across reading, messaging, stories (including polls and Apple Music song mentions), notes, friends, events, profile, and bio.
+The MCP server supports both **stdio** and **Streamable HTTP** transports and exposes **27 tools** across reading, messaging, stories (including polls and Apple Music song mentions), notes, friends, events, profile, and bio.
 
 - API wire shapes: [SHAPES.md](./SHAPES.md)
 - Authentication (Google OAuth PKCE, session tokens, HTTP auth): [AUTH.md](./AUTH.md)
@@ -57,6 +57,10 @@ const notes = await client.listNotes();
 console.log(notes);
 ```
 
+### Story polls
+
+`client.votePoll(storyId, choice)` votes on another user's story poll using a zero-based option index and returns `{ closed, choice, counts }`. Apollo does not allow voting in your own poll. `client.getPollResults(storyId)` reads the poll without voting; callers who have not voted may see only `{ closed }`. `GET /state` returns the poll definition but was not observed to include tallies. In the MCP, `apollo_list_stories` with `includePollResults: true` merges the fetched results into each story's `poll`.
+
 ### Notes
 
 `client.setNote(text)` publishes a note of 1–60 characters, `client.listNotes()` lists your own and your friends' notes, and `client.voteNote(noteId, vote)` votes on another user's note. Notes expire automatically after about 24 hours; there is no delete endpoint. If you already have a note, `setNote` reports an error and you need to wait until the existing note expires. Only vote `1` (upvote) has been confirmed live; `-1` (downvote) and `0` (clear vote) are inferred and unverified.
@@ -65,13 +69,13 @@ console.log(notes);
 
 ## MCP server
 
-26 tools:
+27 tools:
 
 | Area | Tools |
 |---|---|
 | Read | `apollo_get_me`, `apollo_list_chats`, `apollo_read_chat`, `apollo_list_stories`, `apollo_get_story_viewers`, `apollo_list_events`, `apollo_get_profile`, `apollo_find_user`, `apollo_list_notifications`, `apollo_list_notes` |
 | Messaging | `apollo_send_message`, `apollo_react_message`, `apollo_unsend_message` |
-| Stories | `apollo_create_story` (photo/text, optional poll, optional Apple Music `songLink`), `apollo_delete_story` |
+| Stories | `apollo_create_story` (photo/text, optional poll, optional Apple Music `songLink`), `apollo_vote_poll`, `apollo_delete_story` |
 | Notes | `apollo_set_note`, `apollo_vote_note` |
 | Friends | `apollo_add_friend`, `apollo_accept_friend`, `apollo_decline_friend`, `apollo_cancel_friend` |
 | Profile | `apollo_set_profile`, `apollo_set_bio` |

@@ -34,6 +34,8 @@ import type {
   SetBioResponse,
   SetProfileOptions,
   Story,
+  StoryPollResult,
+  StoryPollReadResult,
   StoryViewersResponse,
   UserProfile,
 } from "./types.js";
@@ -496,6 +498,55 @@ export class ApolloClient {
       throw new Error("POST /stories did not return a story id.");
     }
     return res.data;
+  }
+
+  /** GET /stories/{storyId}/poll — read poll results without casting a vote. */
+  async getPollResults(storyId: string): Promise<StoryPollReadResult> {
+    if (typeof storyId !== "string" || !storyId.trim() || storyId === "." || storyId === "..") {
+      throw new Error("getPollResults requires a valid non-empty storyId.");
+    }
+    const path = "/stories/" + encodeURIComponent(storyId) + "/poll";
+    const res = await this.transport.request<StoryPollReadResult>({ method: "GET", path });
+    const data = res.data;
+    if (
+      !data ||
+      !isRecord(data) ||
+      typeof data.closed !== "boolean" ||
+      (data.choice !== undefined && data.choice !== null && typeof data.choice !== "number") ||
+      (data.counts !== undefined &&
+        (!Array.isArray(data.counts) || !data.counts.every((count) => typeof count === "number")))
+    ) {
+      throw new Error("GET " + path + " returned an invalid payload.");
+    }
+    return data as unknown as StoryPollReadResult;
+  }
+
+  /** POST /stories/{storyId}/poll — vote for a zero-based option index on a story poll. */
+  async votePoll(storyId: string, choice: number): Promise<StoryPollResult> {
+    if (typeof storyId !== "string" || !storyId.trim() || storyId === "." || storyId === "..") {
+      throw new Error("votePoll requires a valid non-empty storyId.");
+    }
+    if (!Number.isSafeInteger(choice) || choice < 0) {
+      throw new Error("votePoll requires choice to be a non-negative integer option index.");
+    }
+    const path = "/stories/" + encodeURIComponent(storyId) + "/poll";
+    const res = await this.transport.request<StoryPollResult>({
+      method: "POST",
+      path,
+      body: { choice },
+    });
+    const data = res.data;
+    if (
+      !data ||
+      !isRecord(data) ||
+      typeof data.closed !== "boolean" ||
+      (data.choice !== null && typeof data.choice !== "number") ||
+      !Array.isArray(data.counts) ||
+      !data.counts.every((count) => typeof count === "number")
+    ) {
+      throw new Error("POST " + path + " returned an invalid payload.");
+    }
+    return data as unknown as StoryPollResult;
   }
 
   /** POST /stories/{storyId} — delete one of your published stories ({ action: "delete" }). */

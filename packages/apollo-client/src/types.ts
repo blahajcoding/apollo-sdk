@@ -107,6 +107,22 @@ export interface RoomHistoryResponse {
   revision?: number;
 }
 
+/** Result of POST /stories/{storyId}/poll. */
+export interface StoryPollResult {
+  closed: boolean;
+  /** Zero-based index of the caller's selected option. */
+  choice: number | null;
+  /** Vote counts, one per poll option. */
+  counts: number[];
+}
+
+/** Result of GET /stories/{storyId}/poll. Counts and choice are included only when visible to the caller. */
+export interface StoryPollReadResult {
+  closed: boolean;
+  choice?: number | null;
+  counts?: number[];
+}
+
 export interface StoryPoll {
   question?: string;
   options?: string[];
@@ -116,7 +132,9 @@ export interface StoryPoll {
   rotation?: number;
   aspect?: number;
   closed?: boolean;
-  choice?: number;
+  /** Zero-based index of the current user's selected option, when provided by the API. */
+  choice?: number | null;
+  /** Per-option vote counts, when provided by the API. */
   counts?: number[];
 }
 
