@@ -275,16 +275,20 @@ All Phase 2 endpoints below were recovered from `decompiled_all.c` and verified 
 - `listNotes()` reuses `GET /state` with ETag caching.
 
 ### 25. `POST /me/note` (`apollo_set_note`) — Verified live
-- **Body:** `{"text":"..."}` — non-empty, up to 60 characters. Only the `text` key is accepted; empty or invalid text returns `{"error":"Write a note of up to 60 characters."}`, and extra keys return `{"error":"Check your note."}`.
+- **Body:** `{"text":"..."}` — non-empty, up to 60 characters. To publish a note, send only the `text` key (to delete one, see below); empty or invalid text returns `{"error":"Write a note of up to 60 characters."}`, and extra keys return `{"error":"Check your note."}`.
 - **Response:** `{"note":<Note>}`, with the Note shape above.
-- Posting when a note already exists returns `{"error":"Your note changed. Reopen it to try again."}`. `setNote()` surfaces this as an error without retrying; wait until the existing note expires.
-- There is no delete endpoint. Notes expire automatically after about 24 hours.
+- Posting when a note already exists returns `{"error":"Your note changed. Reopen it to try again."}`. `setNote()` surfaces this as an error without retrying; delete the existing note first or wait until it expires.
+- Notes expire automatically after about 24 hours.
 
 ### 26. `POST /notes/{noteId}/vote` (`apollo_vote_note`)
 - **Body:** `{"vote":1}` (upvote) — **verified live**.
 - **Response:** `{"score":1,"vote":1}` — the updated score and the current user's vote.
 - **Inferred, unverified:** `-1` (downvote) and `0` (clear vote). Both are accepted by the SDK and MCP, but only `1` is confirmed.
 - Voting on your own note returns `{"error":"That note is no longer available"}`.
+
+### `POST /me/note` (delete — `apollo_delete_note`) — Verified live
+- **Body:** `{"remove":"<noteId>"}`, where `noteId` is the ID of your own note.
+- **Response:** `{"ok":true}`. The note is cleared.
 
 ## Story poll results and voting
 

@@ -15,6 +15,7 @@ import type {
   DiscoverResponse,
   LinkAction,
   LoginRequest,
+  DeleteNoteResponse,
   MeetupEvent,
   Note,
   NoteVote,
@@ -361,7 +362,7 @@ export class ApolloClient {
 
   /**
    * POST /me/note — publish a note of 1–60 characters. Notes expire after about 24 hours.
-   * There is no delete endpoint, and posting while a note exists reports a conflict.
+   * Posting while a note exists reports a conflict; use deleteNote() to remove the existing note first.
    */
   async setNote(text: string): Promise<Note> {
     if (typeof text !== "string" || !text.trim() || text.length > 60) {
@@ -373,7 +374,7 @@ export class ApolloClient {
         status,
         path,
         apiMessage:
-          "Your note changed. Reopen it to try again. A note already exists and cannot be changed through this client until it expires (about 24 hours after creation).",
+          "Your note changed. Reopen it to try again. A note already exists and cannot be changed directly. Delete the existing note first (deleteNote / apollo_delete_note) or wait until it expires (about 24 hours after creation).",
         body,
       });
 
@@ -406,6 +407,22 @@ export class ApolloClient {
       throw new Error("POST /me/note returned an invalid payload.");
     }
     return data.note as unknown as Note;
+  }
+
+  /** POST /me/note — delete your current note by its ID. */
+  async deleteNote(noteId: string): Promise<DeleteNoteResponse> {
+    if (typeof noteId !== "string" || !noteId.trim()) {
+      throw new Error("deleteNote requires a non-empty noteId.");
+    }
+    const res = await this.transport.request<DeleteNoteResponse>({
+      method: "POST",
+      path: "/me/note",
+      body: { remove: noteId },
+    });
+    if (!res.data || !isRecord(res.data) || res.data.ok !== true) {
+      throw new Error("POST /me/note (delete) returned an invalid payload.");
+    }
+    return res.data;
   }
 
   /**

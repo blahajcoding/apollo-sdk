@@ -457,3 +457,8 @@ export interface VoteNoteResponse {
   score: number;
   vote: number;
 }
+
+/** POST /me/note { remove: noteId } response. */
+export interface DeleteNoteResponse {
+  ok: true;
+}

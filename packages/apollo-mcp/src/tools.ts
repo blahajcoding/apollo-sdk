@@ -31,6 +31,7 @@ export const PHASE2_MUTATING_TOOL_NAMES = [
   "apollo_set_note",
   "apollo_vote_note",
   "apollo_vote_poll",
+  "apollo_delete_note",
 ] as const;
 
 export const PHASE3_EVENT_TOOL_NAMES = [
@@ -550,7 +551,7 @@ export function registerApolloMutatingTools(server: McpServer, client: ApolloCli
 
   server.tool(
     "apollo_set_note",
-    "Publish your Apollo Social note (1–60 characters) via POST /me/note. The note expires after about 24 hours and cannot be deleted. If a note already exists, this returns an error and you must wait for the existing note to expire.",
+    "Publish your Apollo Social note (1–60 characters) via POST /me/note. The note expires after about 24 hours or can be removed earlier with apollo_delete_note. If a note already exists, this returns an error; delete the existing note first or wait for it to expire.",
     {
       text: z
         .string()
@@ -559,7 +560,7 @@ export function registerApolloMutatingTools(server: McpServer, client: ApolloCli
         .refine((value) => value.trim().length > 0, {
           message: "Write a non-empty note of up to 60 characters.",
         })
-        .describe("Note text, 1–60 characters. Cannot be empty or deleted before it expires."),
+        .describe("Note text, 1–60 characters. Cannot be empty."),
     },
     writeAnnotations,
     async ({ text }) => {
@@ -615,6 +616,30 @@ export function registerApolloMutatingTools(server: McpServer, client: ApolloCli
       try {
         const result = await client.votePoll(storyId, choice);
         return jsonResult({ storyId, ...result });
+      } catch (err) {
+        return {
+          isError: true,
+          content: [{ type: "text" as const, text: err instanceof Error ? err.message : String(err) }],
+        };
+      }
+    },
+  );
+
+  server.tool(
+    "apollo_delete_note",
+    "Delete your own Apollo Social note via POST /me/note { remove: noteId }. Returns { ok: true }.",
+    {
+      noteId: z
+        .string()
+        .min(1)
+        .refine((value) => value.trim().length > 0, { message: "Provide a non-empty noteId." })
+        .describe("ID of your own note (from apollo_list_notes)."),
+    },
+    destructiveAnnotations,
+    async ({ noteId }) => {
+      try {
+        const result = await client.deleteNote(noteId);
+        return jsonResult({ noteId, ...result });
       } catch (err) {
         return {
           isError: true,

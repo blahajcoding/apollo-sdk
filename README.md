@@ -4,7 +4,7 @@ Unofficial TypeScript client SDK (`@blahajcoding/apollo-client`) and Model Conte
 
 > **Disclaimer:** This project is **unofficial** and was produced by reverse-engineering the Apollo Social iOS app. It is **not affiliated with, endorsed by, or supported by Apollo Social or its author**. The API is private and may change without notice.
 
-The MCP server supports both **stdio** and **Streamable HTTP** transports and exposes **27 tools** across reading, messaging, stories (including polls and Apple Music song mentions), notes, friends, events, profile, and bio.
+The MCP server supports both **stdio** and **Streamable HTTP** transports and exposes **28 tools** across reading, messaging, stories (including polls and Apple Music song mentions), notes, friends, events, profile, and bio.
 
 - API wire shapes: [SHAPES.md](./SHAPES.md)
 - Authentication (Google OAuth PKCE, session tokens, HTTP auth): [AUTH.md](./AUTH.md)
@@ -63,20 +63,20 @@ console.log(notes);
 
 ### Notes
 
-`client.setNote(text)` publishes a note of 1–60 characters, `client.listNotes()` lists your own and your friends' notes, and `client.voteNote(noteId, vote)` votes on another user's note. Notes expire automatically after about 24 hours; there is no delete endpoint. If you already have a note, `setNote` reports an error and you need to wait until the existing note expires. Only vote `1` (upvote) has been confirmed live; `-1` (downvote) and `0` (clear vote) are inferred and unverified.
+`client.setNote(text)` publishes a note of 1–60 characters, `client.listNotes()` lists your own and your friends' notes, and `client.voteNote(noteId, vote)` votes on another user's note. Notes expire automatically after about 24 hours, or can be removed earlier with `client.deleteNote(noteId)`, which returns `{ ok: true }`. If you already have a note, `setNote` reports an error; delete the existing note first or wait until it expires. Only vote `1` (upvote) has been confirmed live; `-1` (downvote) and `0` (clear vote) are inferred and unverified.
 
 `ApolloClient` sends `User-Agent: curl/8.4.0` by default, because the API's Cloudflare layer rejects some default HTTP library user agents. See [AUTH.md](./AUTH.md) for how to obtain a session token.
 
 ## MCP server
 
-27 tools:
+28 tools:
 
 | Area | Tools |
 |---|---|
 | Read | `apollo_get_me`, `apollo_list_chats`, `apollo_read_chat`, `apollo_list_stories`, `apollo_get_story_viewers`, `apollo_list_events`, `apollo_get_profile`, `apollo_find_user`, `apollo_list_notifications`, `apollo_list_notes` |
 | Messaging | `apollo_send_message`, `apollo_react_message`, `apollo_unsend_message` |
 | Stories | `apollo_create_story` (photo/text, optional poll, optional Apple Music `songLink`), `apollo_vote_poll`, `apollo_delete_story` |
-| Notes | `apollo_set_note`, `apollo_vote_note` |
+| Notes | `apollo_set_note`, `apollo_vote_note`, `apollo_delete_note` |
 | Friends | `apollo_add_friend`, `apollo_accept_friend`, `apollo_decline_friend`, `apollo_cancel_friend` |
 | Profile | `apollo_set_profile`, `apollo_set_bio` |
 | Events | `apollo_create_event`, `apollo_rsvp_event`, `apollo_cancel_event` |

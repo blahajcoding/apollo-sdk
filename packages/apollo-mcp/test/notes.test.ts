@@ -105,3 +105,49 @@ describe("apollo-mcp notes (offline mocked fetch)", () => {
     assert.match(failedVote.content[0]!.text, /That note is no longer available/);
   });
 });
+
+describe("apollo-mcp delete note (offline mocked fetch)", () => {
+  it("apollo_delete_note deletes the note and is excluded from read-only mode", async () => {
+    let fail = false;
+    const calls: Array<{ method: string | undefined; url: string; body: unknown }> = [];
+    const client = new ApolloClient({
+      token: "test-token",
+      fetch: async (input, init) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        calls.push({ method: init?.method, url, body: JSON.parse(String(init?.body)) });
+        return fail
+          ? new Response(JSON.stringify({ error: "Check your note." }), { status: 400 })
+          : new Response(JSON.stringify({ ok: true }));
+      },
+    });
+    const collect = (readOnly: boolean) => {
+      const tools = new Map<string, Registered>();
+      const server = {
+        tool(name: string, description: string, schema: Registered["schema"], annotations: Record<string, unknown>, cb: Registered["cb"]) {
+          tools.set(name, { schema, annotations, description, cb });
+        },
+      } as unknown as McpServer;
+      if (readOnly) registerApolloReadTools(server, client);
+      else registerApolloTools(server, client);
+      return tools;
+    };
+    assert.equal(collect(true).has("apollo_delete_note"), false);
+    assert.ok((PHASE2_MUTATING_TOOL_NAMES as readonly string[]).includes("apollo_delete_note"));
+    const del = collect(false).get("apollo_delete_note")!;
+    assert.equal(del.annotations.readOnlyHint, false);
+    assert.equal(del.annotations.destructiveHint, true);
+    assert.equal(del.schema.noteId!.safeParse("").success, false);
+    assert.equal(del.schema.noteId!.safeParse(" ").success, false);
+
+    const result = await del.cb({ noteId: "n-1" });
+    assert.deepEqual(JSON.parse(result.content[0]!.text), { noteId: "n-1", ok: true });
+    assert.equal(calls[0]?.method, "POST");
+    assert.equal(new URL(calls[0]!.url).pathname, "/me/note");
+    assert.deepEqual(calls[0]?.body, { remove: "n-1" });
+
+    fail = true;
+    const failed = await del.cb({ noteId: "n-1" });
+    assert.equal(failed.isError, true);
+    assert.match(failed.content[0]!.text, /Check your note/);
+  });
+});

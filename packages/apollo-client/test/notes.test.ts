@@ -81,7 +81,7 @@ describe("ApolloClient notes (offline mocked fetch)", () => {
         (err: unknown) =>
           err instanceof ApolloApiError &&
           err.status === status &&
-          /A note already exists and cannot be changed.*until it expires/.test(err.message),
+          /A note already exists and cannot be changed.*Delete the existing note first.*until it expires/.test(err.message),
       );
       assert.equal(calls.length, 1);
     }
@@ -119,5 +119,30 @@ describe("ApolloClient notes (offline mocked fetch)", () => {
     const unavailable = setup(() => json({ error: "That note is no longer available" }, 404));
     await assert.rejects(() => unavailable.client.voteNote("note-1", 1), /That note is no longer available/);
     await assert.rejects(() => setup(() => json({})).client.voteNote("note-2", 1), /invalid payload/);
+  });
+});
+
+describe("ApolloClient deleteNote (offline mocked fetch)", () => {
+  it("deleteNote posts the note ID under remove and returns the ok result", async () => {
+    const { client, calls } = setup(() => json({ ok: true }));
+    assert.deepEqual(await client.deleteNote("note-1"), { ok: true });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]?.method, "POST");
+    assert.equal(calls[0]?.url, DEFAULT_APOLLO_BASE_URL + "/me/note");
+    assert.equal(calls[0]?.headers.Authorization, "Bearer tok-123");
+    assert.equal(calls[0]?.headers["Content-Type"], "application/json");
+    assert.deepEqual(calls[0]?.body, { remove: "note-1" });
+
+    for (const id of ["", "   "]) {
+      await assert.rejects(() => client.deleteNote(id), /non-empty noteId/);
+    }
+    assert.equal(calls.length, 1);
+
+    await assert.rejects(
+      () => setup(() => json({ error: "Check your note." }, 400)).client.deleteNote("note-1"),
+      (err: unknown) => err instanceof ApolloApiError && err.status === 400 && err.apiMessage === "Check your note.",
+    );
+    await assert.rejects(() => setup(() => json({ ok: false })).client.deleteNote("note-1"), /invalid payload/);
+    await assert.rejects(() => setup(() => json({})).client.deleteNote("note-1"), /invalid payload/);
   });
 });
