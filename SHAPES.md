@@ -1,0 +1,267 @@
+# Apollo Social — API Wire Shapes & Confidence Matrix
+
+Static analysis of `Friends` (`com.asherdipps.Friends.dev`, v1.0.2 build 17) from `/workspace/unbake2/decompiled/`.
+**API Base URL:** `https://friends-mobile-api.asherdipps.chatgpt.site` (from `Info.plist` key `FRIENDS_API`).
+
+---
+
+## Global Transport & Headers
+
+| Item | Value / Behavior | Confidence | Evidence |
+|---|---|---|---|
+| Base URL | `https://friends-mobile-api.asherdipps.chatgpt.site` | **High** | `Info.plist` `FRIENDS_API` |
+| Auth header | `Authorization: Bearer <session_token>` | **High** | `FUN_100551dc4` (L865022) |
+| Body content type | `Content-Type: application/json` | **High** | `FUN_100551dc4` (L865050) |
+| Polling ETag | Request `If-None-Match: <etag>`, Response `ETag: <etag>`, HTTP `304 Not Modified` | **High** | `FUN_100552af0` (L865357) |
+| Active room focus | Request `X-Huddle-Room: <lowercased-room-uuid>` on `GET /state` | **High** | `FUN_100552af0` (L865349) |
+| Timeout | `18s` default (`90s` for `.../video` paths) | **High** | `FUN_100551dc4` (`0x4032000000000000` = 18.0, `0x4056800000000000` = 90.0) |
+| Error payload | `{ "error": "<message>" }` | **High** | Decoded error struct across API wrappers |
+| App Attest / HMAC / Pinning | None | **High** | No `DeviceCheck`, no `SecTrust`, no `HMAC` |
+
+---
+
+## Endpoint Verification Matrix (Phase 1 Read-Only + Auth)
+
+### 1. `POST /challenge`
+- **Confidence:** **High**
+- **Request body:** `{}`
+- **Response:** `ApiReply` containing `{ nonce: string }`
+- **Evidence:** `FUN_1005531d4` call at `L900353` (`challenge`), `FD#443`/`FD#457`. Used to obtain a server-issued OIDC `nonce` before Apple/Google sign-in.
+
+### 2. `POST /login`
+- **Confidence:** **High**
+- **Request body:** Exactly 2 string keys (`_swift_arrayDestroy(..., 2, ...)` at `L873105`):
+  ```json
+  { "provider": "google", "token": "<id_token_jwt>" }
+  ```
+  (`provider` is `"google"` or `"apple"`.)
+- **Response:** `ApiReply` containing `{ token: string, profile?: UserProfile }` (no refresh token exists in `Tokens` `FD#442`).
+- **Live-check caveat:** Whether Apollo's backend strictly checks the `nonce` claim inside Google's `id_token` against `POST /challenge`, and whether it accepts a loopback-issued `id_token` vs. iOS custom-scheme `id_token` (same `aud` = `GOOGLE_CLIENT_ID`).
+
+### 3. `GET /me`
+- **Confidence:** **High**
+- **Headers:** `Authorization: Bearer <token>`
+- **Response:** `UserProfile` (`FD#408` / `FD#431`) — or `{ profile: UserProfile }` if wrapped in `ApiReply` (client tolerates both; `GET /me` at `L872682` / `L873209` validates session and clears Keychain on failure).
+- **Fields (`UserProfile`):** `id`, `name`, `username`, `age?`, `birthday?`, `revision?`, `lastSeen?`, `localPicture?`, `canMessage?`.
+
+### 4. `GET /state` (Master Sync / Rooms / Stories / Events)
+- **Confidence:** **High**
+- **Headers:**
+  - `Authorization: Bearer <token>`
+  - `If-None-Match: <etag>` (optional; server returns `304 Not Modified` when unchanged)
+  - `X-Huddle-Room: <lowercased-room-uuid>` (optional; asks server to include fresh messages/state for that room)
+- **Important note on `GET /rooms`, `GET /stories`, `GET /events`:** Static analysis confirms **no standalone `GET /rooms`, `GET /stories`, or `GET /events` endpoints exist in the binary**. The app obtains all three lists from `GET /state` (`.rooms`, `.stories`, `.events`). Accordingly, `listRooms()`, `listStories()`, and `listEvents()` wrap `pollState()` with ETag caching.
+- **Response (`AppState`, `FD#444` / `FD#465`):**
+  - Core arrays: `friends`, `incoming`, `outgoing`, `blocked`, `stories`, `rooms`, `notifications`, `unseenNotifications`, `events`
+  - Optional metadata: `blast`, `profilePrivacy`, `role`
+  - Feature flags: `canCancelEvents`, `canRetryStories`, `receiptRoutes`, `canReportMessages`, `canReportProfiles`, `canReportEvents`, `storyCards`, `chatVideos`, `groupDetails`, `publicGroups`, `chatActivity`, `messageControls`, `lastAttended`, `musicEnabled`
+
+### 5. `POST /rooms/{roomId}/history`
+- **Confidence:** **High** for method, path, and `before` key; **Medium** for optional behavior when `before` is omitted.
+- **Correction from earlier plan:** Direct inspection of `FUN_10056289c` (`L876190`–`L876235`) proves this endpoint is **`POST`** (not `GET`), with path `rooms/<lowercased-uuid>/history` and JSON body:
+  ```json
+  { "before": 123 }
+  ```
+  where `before` is a `Swift.Int` message sequence number (`seq`).
+- **Response (`RoomHistoryResponse`, `FD#447` / `FD#467`):**
+  `{ messages: Message[], hasEarlier: boolean, clearedThrough?: number, revision?: number }`.
+
+### 6. `GET /stories/{storyId}/viewers`
+- **Confidence:** **High** for path & response shape; **Medium** for HTTP method (`FUN_100552fd0` at `L939007` takes method param; confirmed read-only viewers fetch).
+- **Response (`StoryViewersResponse`, `FD#496`–`FD#499`):**
+  `{ viewers: Array<{ person: UserProfile, viewedAt: string }> }`.
+
+### 7. `GET /profiles/{userId}`
+- **Confidence:** **High**
+- **Path:** `profiles/{userId}` (`L561196`, `L575826`)
+- **Response (`ProfileDetailResponse`, `FD#324` / `FD#336`):**
+  `{ profile: UserProfile, bio?: string, bioMentions?: UserMention[], pins?: Story[], friendCount?: number, stories?: Story[], canMessage?: boolean, profilePrivacy?: ProfilePrivacy }`.
+
+### 8. `POST /find` & `POST /discover`
+- **Confidence:** **High** for `POST /find` request (`{ username: string }`, `L495505`) and `POST /discover` response (`FD#311`/`FD#323`: `{ people: DiscoverPerson[], next?: string | null }`); **Medium** for `POST /find` response wrapper (`ApiReply.profile` vs bare `UserProfile`) and `POST /discover` request keys (`{ query?: string, cursor?: string }`).
+
+### 9. `POST /notifications/history`
+- **Confidence:** **Medium-High**
+- **Request body:** `{ newFirst?: boolean, before?: string | number, skip?: number }` (`FD#257`/`FD#263` `before, skip` + `client_mcp_plan.md`).
+- **Response (`NotificationsHistoryResponse`, `FD#258` / `FD#262`):**
+  `{ items: NotificationItem[], more: boolean, through?: string | number, cursor?: { before?: string | number, skip?: number } | null }`.
+- **`NotificationItem` (`FD#250` / `FD#260`):** `id`, `kind`, `actor`, `name`, `created`, `seen`, `roomID?`, `eventID?`, `eventTitle?`, `seq?`, `preview?`, `revision?`, `opened?`, `invited?`, `responseCount?`.
+
+---
+
+## Medium-Confidence Details That Need a First Live Call to Confirm
+
+1. **`GET /me` envelope:** Whether `GET /me` returns a bare `UserProfile` or `{ profile: UserProfile }` (our client handles both).
+2. **`POST /find` response shape:** Whether `POST /find` returns `{ profile: UserProfile }` (via `ApiReply`) or a bare `UserProfile` (our client handles both).
+3. **`Room.members` element type:** Swift `FD#446` names the field `members` — could be `string[]` (user IDs) or `UserProfile[]` on the wire; typed as `Array<string | UserProfile>` until confirmed live.
+4. **Timestamp encoding:** `created`, `lastSeen`, `viewedAt`, `date` could be ISO-8601 strings or Unix epoch numbers (Swift `JSONDecoder` default vs custom strategy); typed as `string | number` where uncertain.
+5. **`POST /rooms/{id}/history` without `before`:** In the app, `/history` is only called when scrolling up for older messages (`before: earliestSeq`); calling it with `{}` or omitting `before` may require a live check.
+6. **`POST /notifications/history` exact request keys:** `{ newFirst, before, skip }` — verify whether an empty `{}` returns the first page.
+7. **`GET /stories/{id}/viewers` HTTP method:** Verify `GET` vs `POST` on first live call.
+
+
+---
+
+## Endpoint Verification Matrix (Phase 2 Mutating Tools — Verified Live 2026-12-29)
+
+All Phase 2 endpoints below were recovered from `decompiled_all.c` and verified against `https://friends-mobile-api.asherdipps.chatgpt.site` using `@nib` (`705ef4a7-6fc2-4576-a813-920656ef8f3b`) with `User-Agent: curl/8.4.0` (required to avoid Cloudflare 1010 `browser_signature_banned` on default Python/minimal UAs).
+
+### 10. `POST /rooms` (Create / Open DM or Group Room)
+- **Status:** **Verified live (200 OK)**
+- **Request body:** `{ "members": ["<userId>", ...] }`
+- **Response:** `{ "id": "<room-uuid>" }` (returns `403 {"error":"This chat isn’t available with the current privacy settings."}` if recipient privacy disallows messaging).
+
+### 11. `POST /rooms/{roomId}` (Send Message — `apollo_send_message`)
+- **Status:** **Verified live (200 OK)**
+- **Path:** `/rooms/<lowercased-room-uuid>`
+- **Request body:**
+  ```json
+  {
+    "text": "hello",
+    "clientID": "<uuid>",
+    "autoRead": true,
+    "requestReceipts": true
+  }
+  ```
+  Optional fields from decompile (`L243900`–`L244170`): `photo` (base64), `snap` (boolean, view-once), `gifID`, `voice`, `reply`, `mentions`.
+- **Response:** `{ "ok": true, "seq": 1608 }`.
+
+### 12. `POST /messages/{seq}/reaction` (React to Message — `apollo_react_message`)
+- **Status:** **Verified live (200 OK)**
+- **Path:** `/messages/<integer-seq>/reaction`
+- **Request body:** `{ "reaction": "👍" }` (or `{ "reaction": "" }` to clear your reaction; omitting `reaction` returns `400 {"error":"Choose a reaction."}`).
+- **Response:** `{ "reactions": [{ "emoji": "👍", "count": 1, "mine": true }] }`.
+
+### 13. `POST /messages/{seq}/unsend` (Unsend Message — `apollo_unsend_message`)
+- **Status:** **Verified live (200 OK)**
+- **Path:** `/messages/<integer-seq>/unsend`
+- **Request body:** `{}`
+- **Response:** `{ "ok": true, "seq": 1609 }`.
+
+### 14. `POST /stories` (Publish Story — `apollo_create_story`)
+- **Status:** **Verified live (200 OK)** for both photo+text and text-only stories.
+- **Request body:**
+  ```json
+  {
+    "photo": "<base64-jpeg>",
+    "text": "caption",
+    "public": false,
+    "clientID": "<uuid>"
+  }
+  ```
+  Optional fields from decompile (`L1007180`–`L1007650`): `overlayText`, `notifyTags`, `poll`, `video`.
+  *(Note: `POST /publish/stories` also exists for idempotent retryable uploads and requires `clientID`, returning `400 {"error":"Use a new post identifier."}` if missing.)*
+- **Response:** `{ "id": "<story-uuid>", "mentions": [], "created": 1798513754, "isPublic": false }`.
+
+### 15. `POST /stories/{storyId}` (Delete Story — `apollo_delete_story`)
+- **Status:** **Verified live (200 OK)**
+- **Request body:** `{ "action": "delete" }`
+  *(Decompile `L562860`–`L562960` also shows `{ "action": "audience", "public": true|false }` and `{ "action": "pin", "pinned": true|false }` on this same route.)*
+- **Response:** `{ "ok": true }`.
+
+### 16. `POST /links` (Friends: Add / Accept / Decline / Cancel — `apollo_add_friend`, `apollo_accept_friend`, `apollo_decline_friend`, `apollo_cancel_friend`)
+- **Status:** `"request"` and `"remove"` **Verified live (200 OK)**; `"accept"` action name **Verified live** (`403 {"error":"Request unavailable."}` when no incoming request exists for target user, vs `400 {"error":"Invalid action."}` for `"decline"`, `"cancel"`, `"reject"`).
+- **Request body:** `{ "user": "<user-uuid>", "action": "request" | "accept" | "remove" }`
+  - `"request"`: send friend request.
+  - `"accept"`: accept incoming friend request (end-to-end 200 on an incoming request not triggered in test to avoid touching unrelated accounts).
+  - `"remove"`: cancel outgoing request, decline incoming request, or remove an existing friend.
+- **Response:** `{ "ok": true }`.
+
+### 17. `PUT /me` (Update Profile / Avatar — `apollo_set_profile`)
+- **Status:** **Verified live (200 OK)**
+- **Request body:** `{ "name": "nib", "username": "nib", "birthday": "YYYY-MM-DD", "avatar"?: "<base64-jpeg>" }`
+- **Response:** `{ "profile": UserProfile }` (successful `avatar` write bumps `profile.revision` to a new UUID string).
+
+### 18. `POST /events` (Create Event — `apollo_create_event`)
+- **Status:** **Verified live (200 OK)**
+- **Decompile source:** `FUN_1003edfc4` (body builder) + `FUN_1003f1b54` (`POST /events`) + `FD#423` (`EventVisibility`: `friends | public | private`).
+- **Request body:**
+  ```json
+  {
+    "title": "[test] nib mcp",
+    "location": "Test Spot",
+    "date": 1798600679,
+    "visibility": "friends",
+    "latitude": 51.5074,
+    "longitude": -0.1278,
+    "photo": "<base64-jpeg>",
+    "invitees": ["<user-uuid>"],
+    "clientID": "<uuid>"
+  }
+  ```
+  - `date` is integer Unix epoch seconds (`Foundation.Date.timeIntervalSince1970` truncated to `Int`).
+  - `visibility` is `"friends"` (client default), `"private"` (invite-only), or `"public"`.
+  - `latitude`, `longitude`, `photo`, `invitees`, and `clientID` are optional.
+- **Response:** `{ "ok": true, "id": "<event-uuid>" }`. The host is automatically counted as going (`going: 1`, `attendees.length: 1`).
+- **Note on reads:** `GET /events/{id}` returns `404 {"error":"Not found."}` (verified live); all event reads come from `GET /state` (`events[]`, where `going` is the integer attendee count).
+
+### 19. `POST /events` (RSVP / Mark Going — `apollo_rsvp_event`)
+- **Status:** **Verified live (200 OK)** (both `going: false` and `going: true` confirmed to update `going` count and `attendees` in `GET /state`).
+- **Decompile source:** `FUN_1003ea548` (`1003ea734`–`1003ea9c0`).
+- **Request body:**
+  ```json
+  {
+    "event": "<event-uuid>",
+    "going": true,
+    "revision": 0,
+    "invitees": ["<user-uuid>"]
+  }
+  ```
+  - `revision` (integer) and `invitees` (optional additional invitees) are optional.
+- **Response:** `{ "ok": true }`.
+
+### 20. `POST /events` (Cancel Event — `apollo_cancel_event`)
+- **Status:** **Verified live (200 OK)** (confirmed event disappears from `GET /state`).
+- **Decompile source:** `FUN_1003f4644` + `1003f3480`.
+- **Request body:** `{ "event": "<event-uuid>", "action": "cancel", "revision"?: 0 }`.
+- **Response:** `{ "ok": true }`.
+
+### 21. `POST /events` (Edit Event — *unverified live*)
+- **Status:** **Recovered from disassembly only** (`FUN_1003edfc4` at `1003ee4d4`–`1003ee69c`); not yet exposed as an MCP tool or tested live.
+- **Recovered body keys:** `{ "action": "edit", "event": "<event-uuid>", "revision"?: 0, "title", "location", "date", "visibility", "latitude"?, "longitude"?, "photo"?, "removePhoto"?: boolean, "invitees"? }`.
+
+### 22. `POST /stories` — Interactive Poll & Apple Music Song Link Extensions (Phase 4)
+- **Decompile sources:**
+  - Story body builder: `100636b50`–`1006371cc` (`poll`) + `0x100628678` (`songLink`, `musicId`, `musicVolume`, `originalVolume`).
+  - `StoryPoll` Swift struct: `FD#98` (`question, options, x, y, scale, rotation, aspect`).
+  - `SongLinks.swift`: `1002a2464` regex `^apple:[a-z]{2}:[1-9][0-9]{0,17}$`, `1002a257c` `https://music.apple.com/`, `1002a41fc` `https://itunes.apple.com/` (`lookup`/`search`), `1002a4338` `https://rss.marketingtools.apple.com/api/v2/`.
+- **Poll payload — Verified live (200 OK):**
+  ```json
+  {
+    "text": "Vote!",
+    "public": false,
+    "clientID": "<uuid>",
+    "poll": {
+      "question": "Tea or coffee?",
+      "options": ["Tea", "Coffee"],
+      "x": 0.5,
+      "y": 0.5,
+      "scale": 1,
+      "rotation": 0,
+      "aspect": 0.75
+    }
+  }
+  ```
+  - `options` must contain **2 to 4** strings (server rejects otherwise with `400 {"error":"Add two to four answers."}`).
+  - Placement fields (`x`, `y`, `scale`, `rotation`, `aspect`) are **required** on the wire (omitting them returns `400 {"error":"Check your poll position."}`). `@blahajcoding/apollo-client` defaults them to `x: 0.5, y: 0.5, scale: 1, rotation: 0, aspect: 0.75`.
+  - Returned on `GET /state` under `story.poll`.
+- **Apple Music song mention — Verified live (200 OK):**
+  ```json
+  {
+    "text": "Now playing",
+    "public": false,
+    "clientID": "<uuid>",
+    "songLink": "apple:us:1468058171"
+  }
+  ```
+  - `songLink` MUST match `^apple:[a-z]{2}:[1-9][0-9]{0,17}$` (raw `https://music.apple.com/...` URLs are rejected with `400 {"error":"Choose one song link or audio clip."}`).
+  - `@blahajcoding/apollo-client` parses Apple Music / iTunes song URLs (`/song/<id>` or `/album/...?i=<trackId>`) into `apple:<cc>:<trackId>` automatically, and provides `lookupAppleMusicSong()` (using `https://itunes.apple.com/lookup?id=<id>&country=<cc>&entity=song` with `User-Agent: curl/8.4.0`) for optional track/artist metadata resolution.
+  - Returned on `GET /state` under `story.songLink`.
+- **Audio clip fields (`musicId`, `musicVolume`, `originalVolume`) — *unverified live*:**
+  - Recovered from `0x100628678`; `songLink` and `musicId` are mutually exclusive on the server (`400 {"error":"Choose one song link or audio clip."}`).
+
+### 23. `POST /me/bio` (Phase 5) — Verified live
+- **Body:** `{"bio":"..."}`. The key must be `bio`; other keys such as `text` return `{"error":"Check bio."}`.
+- **Response:** `{"ok":true,"bioMentions":[...]}`. @username mentions are parsed server-side.
+- An empty string `{"bio":""}` clears the bio.
+- `PUT /me` silently ignores `bio`. Read the bio back from the top-level `bio` and `bioMentions` fields of `GET /profiles/{userId}`.

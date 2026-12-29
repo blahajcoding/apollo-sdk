@@ -1,0 +1,643 @@
+import { parseAppleMusicSongLink } from "./song-links.js";
+import crypto from "node:crypto";
+import {
+  ApolloHttpTransport,
+  DEFAULT_APOLLO_BASE_URL,
+  type FetchLike,
+  isRecord,
+} from "./http.js";
+import type {
+  ApiReply,
+  AppState,
+  CreateStoryOptions,
+  CreateStoryResponse,
+  DiscoverResponse,
+  LinkAction,
+  LoginRequest,
+  MeetupEvent,
+  NotificationsHistoryResponse,
+  OkResponse,
+  PollStateResult,
+  ProfileDetailResponse,
+  Room,
+  RoomHistoryResponse,
+  SendMessageOptions,
+  CancelEventOptions,
+  CreateEventOptions,
+  CreateEventResponse,
+  RsvpEventOptions,
+  SetBioResponse,
+  SetProfileOptions,
+  Story,
+  StoryViewersResponse,
+  UserProfile,
+} from "./types.js";
+
+export interface ApolloClientOptions {
+  token?: string | null;
+  baseUrl?: string;
+  fetch?: FetchLike;
+  timeoutMs?: number;
+  userAgent?: string;
+}
+
+export interface PollStateOptions {
+  etag?: string | null;
+  roomId?: string;
+  ignoreCachedEtag?: boolean;
+}
+
+export interface GetRoomHistoryOptions {
+  before?: number;
+}
+
+export interface ListNotificationsOptions {
+  newFirst?: boolean;
+  before?: string | number;
+  skip?: number;
+}
+
+export interface DiscoverUsersOptions {
+  query?: string;
+  cursor?: string;
+}
+
+function unwrapUserProfile(payload: unknown, endpoint: string): UserProfile {
+  if (isRecord(payload)) {
+    if (isRecord(payload.profile) && typeof payload.profile.id === "string") {
+      return payload.profile as unknown as UserProfile;
+    }
+    if (typeof payload.id === "string") {
+      return payload as unknown as UserProfile;
+    }
+  }
+  throw new Error(`Unexpected response shape from ${endpoint}: expected UserProfile.`);
+}
+
+export class ApolloClient {
+  readonly transport: ApolloHttpTransport;
+  private cachedEtag: string | null = null;
+  private cachedState: AppState | null = null;
+
+  constructor(options: ApolloClientOptions = {}) {
+    this.transport = new ApolloHttpTransport({
+      baseUrl: options.baseUrl ?? DEFAULT_APOLLO_BASE_URL,
+      token: options.token ?? null,
+      fetch: options.fetch,
+      timeoutMs: options.timeoutMs,
+      userAgent: options.userAgent,
+    });
+  }
+
+  setToken(token: string | null): void {
+    this.transport.setToken(token);
+  }
+
+  getCachedEtag(): string | null {
+    return this.cachedEtag;
+  }
+
+  getCachedState(): AppState | null {
+    return this.cachedState;
+  }
+
+  /** POST /challenge — request a server-issued OIDC nonce for login. */
+  async createChallenge(): Promise<{ nonce: string }> {
+    const res = await this.transport.request<ApiReply>({
+      method: "POST",
+      path: "/challenge",
+      body: {},
+      requireAuth: false,
+    });
+    if (!res.data || typeof res.data.nonce !== "string") {
+      throw new Error("POST /challenge did not return a string nonce.");
+    }
+    return { nonce: res.data.nonce };
+  }
+
+  /** POST /login — exchange a Google id_token or Apple identityToken for an Apollo session token. */
+  async login(request: LoginRequest): Promise<ApiReply & { token: string }> {
+    const res = await this.transport.request<ApiReply>({
+      method: "POST",
+      path: "/login",
+      body: {
+        provider: request.provider,
+        token: request.token,
+      },
+      requireAuth: false,
+    });
+    if (!res.data || typeof res.data.token !== "string") {
+      throw new Error("POST /login did not return a session token.");
+    }
+    return { ...res.data, token: res.data.token };
+  }
+
+  /** GET /me — fetch and validate the current authenticated user's profile. */
+  async getMe(): Promise<UserProfile> {
+    const res = await this.transport.request<unknown>({
+      method: "GET",
+      path: "/me",
+    });
+    return unwrapUserProfile(res.data, "GET /me");
+  }
+
+  /**
+   * PUT /me — update the current user's profile (name, username, birthday, optional base64 JPEG avatar).
+   * Automatically merges omitted name/username/birthday from GET /me when updating a subset of fields.
+   */
+  async setProfile(options: SetProfileOptions): Promise<UserProfile> {
+    let name = options.name;
+    let username = options.username;
+    let birthday = options.birthday;
+
+    if (name === undefined || username === undefined || birthday === undefined) {
+      const current = await this.getMe();
+      name = name ?? current.name;
+      username = username ?? current.username;
+      birthday = birthday ?? current.birthday;
+    }
+
+    const body: Record<string, unknown> = {};
+    if (name !== undefined) body.name = name;
+    if (username !== undefined) body.username = username;
+    if (birthday !== undefined) body.birthday = birthday;
+    if (options.avatar !== undefined) body.avatar = options.avatar;
+
+    const res = await this.transport.request<unknown>({
+      method: "PUT",
+      path: "/me",
+      body,
+    });
+    return unwrapUserProfile(res.data, "PUT /me");
+  }
+
+  /**
+   * POST /me/bio — set the current user's bio. Pass an empty string to clear it.
+   * @username mentions are parsed server-side and returned in bioMentions.
+   */
+  async setBio(bio: string): Promise<SetBioResponse> {
+    const res = await this.transport.request<SetBioResponse>({
+      method: "POST",
+      path: "/me/bio",
+      body: { bio },
+    });
+    if (!res.data || !isRecord(res.data)) {
+      throw new Error("POST /me/bio returned an invalid payload.");
+    }
+    return res.data;
+  }
+
+  /**
+   * GET /state — master sync/poll endpoint with ETag / If-None-Match and optional X-Huddle-Room.
+   * Lowercases roomId to match UUID.uuidString.lowercased() in the iOS client.
+   */
+  async pollState(options: PollStateOptions = {}): Promise<PollStateResult> {
+    const headers: Record<string, string> = {};
+    const effectiveEtag =
+      options.ignoreCachedEtag ? null : options.etag !== undefined ? options.etag : this.cachedEtag;
+
+    if (effectiveEtag) {
+      headers["If-None-Match"] = effectiveEtag;
+    }
+    if (options.roomId) {
+      headers["X-Huddle-Room"] = options.roomId.toLowerCase();
+    }
+
+    const res = await this.transport.request<AppState>({
+      method: "GET",
+      path: "/state",
+      headers,
+    });
+
+    if (res.status === 304) {
+      return { kind: "not_modified", etag: res.etag ?? effectiveEtag ?? null };
+    }
+
+    if (!res.data || !isRecord(res.data)) {
+      throw new Error("GET /state returned an empty or non-object payload.");
+    }
+
+    this.cachedEtag = res.etag;
+    this.cachedState = res.data;
+    return { kind: "updated", etag: res.etag, state: res.data };
+  }
+
+  private async ensureState(options: { forceRefresh?: boolean; roomId?: string } = {}): Promise<AppState> {
+    const result = await this.pollState({
+      ignoreCachedEtag: options.forceRefresh || this.cachedState === null,
+      roomId: options.roomId,
+    });
+    if (result.kind === "updated") {
+      return result.state;
+    }
+    if (this.cachedState) {
+      return this.cachedState;
+    }
+    const fresh = await this.pollState({ ignoreCachedEtag: true, roomId: options.roomId });
+    if (fresh.kind !== "updated") {
+      throw new Error("GET /state returned 304 Not Modified without a cached snapshot.");
+    }
+    return fresh.state;
+  }
+
+  /** List chat rooms via GET /state (no standalone GET /rooms endpoint exists). */
+  async listRooms(options: { forceRefresh?: boolean } = {}): Promise<Room[]> {
+    const state = await this.ensureState(options);
+    return state.rooms ?? [];
+  }
+
+  /** POST /rooms — create or open a 1:1 or group chat room with the given member user IDs. */
+  async createRoom(members: string[]): Promise<ApiReply> {
+    const res = await this.transport.request<ApiReply>({
+      method: "POST",
+      path: "/rooms",
+      body: { members },
+    });
+    if (!res.data || !isRecord(res.data)) {
+      throw new Error("POST /rooms returned an invalid payload.");
+    }
+    return res.data;
+  }
+
+  /**
+   * POST /rooms/{roomId} — send a message to a chat room.
+   * Lowercases roomId to match UUID.uuidString.lowercased() in the iOS client.
+   */
+  async sendMessage(roomId: string, options: SendMessageOptions): Promise<ApiReply> {
+    if (!options.text && !options.photo && !options.gifID) {
+      throw new Error("sendMessage requires at least one of text, photo, or gifID.");
+    }
+    const normalizedId = encodeURIComponent(roomId.toLowerCase());
+    const body: Record<string, unknown> = {
+      clientID: options.clientID ?? crypto.randomUUID(),
+      autoRead: options.autoRead ?? true,
+      requestReceipts: options.requestReceipts ?? true,
+    };
+    if (options.text !== undefined) body.text = options.text;
+    if (options.photo !== undefined) body.photo = options.photo;
+    if (options.snap !== undefined) body.snap = options.snap;
+    if (options.gifID !== undefined) body.gifID = options.gifID;
+    if (options.reply !== undefined) body.reply = options.reply;
+    if (options.mentions !== undefined) body.mentions = options.mentions;
+
+    const res = await this.transport.request<ApiReply>({
+      method: "POST",
+      path: `/rooms/${normalizedId}`,
+      body,
+    });
+    if (!res.data || !isRecord(res.data)) {
+      throw new Error(`POST /rooms/${normalizedId} returned an invalid payload.`);
+    }
+    return res.data;
+  }
+
+  /**
+   * POST /messages/{seq}/reaction — add, change, or clear (empty string) a reaction on a message.
+   */
+  async reactMessage(messageSeq: number | string, reaction: string): Promise<ApiReply> {
+    const id = encodeURIComponent(String(messageSeq));
+    const res = await this.transport.request<ApiReply>({
+      method: "POST",
+      path: `/messages/${id}/reaction`,
+      body: { reaction },
+    });
+    if (!res.data || !isRecord(res.data)) {
+      throw new Error(`POST /messages/${id}/reaction returned an invalid payload.`);
+    }
+    return res.data;
+  }
+
+  /** POST /messages/{seq}/unsend — unsend/delete a message you sent. */
+  async unsendMessage(messageSeq: number | string): Promise<ApiReply> {
+    const id = encodeURIComponent(String(messageSeq));
+    const res = await this.transport.request<ApiReply>({
+      method: "POST",
+      path: `/messages/${id}/unsend`,
+      body: {},
+    });
+    if (!res.data || !isRecord(res.data)) {
+      throw new Error(`POST /messages/${id}/unsend returned an invalid payload.`);
+    }
+    return res.data;
+  }
+
+  /**
+   * POST /rooms/{roomId}/history — fetch earlier messages before a given sequence number.
+   * Note: Confirmed as POST with JSON body { before } in FUN_10056289c.
+   */
+  async getRoomHistory(
+    roomId: string,
+    options: GetRoomHistoryOptions = {},
+  ): Promise<RoomHistoryResponse> {
+    const normalizedId = encodeURIComponent(roomId.toLowerCase());
+    const body = options.before !== undefined ? { before: options.before } : {};
+    const res = await this.transport.request<RoomHistoryResponse>({
+      method: "POST",
+      path: `/rooms/${normalizedId}/history`,
+      body,
+    });
+    if (!res.data || !isRecord(res.data)) {
+      throw new Error(`POST /rooms/${normalizedId}/history returned an invalid payload.`);
+    }
+    return res.data;
+  }
+
+  /** List active stories via GET /state (no standalone GET /stories endpoint exists). */
+  async listStories(options: { forceRefresh?: boolean } = {}): Promise<Story[]> {
+    const state = await this.ensureState(options);
+    return state.stories ?? [];
+  }
+
+  /**
+   * POST /stories — publish a photo and/or text story.
+   * Verified live: accepts base64 JPEG under `photo`, optional `text`, `public` boolean, and `clientID`.
+   */
+  async createStory(options: CreateStoryOptions): Promise<CreateStoryResponse> {
+    if (!options.photo && !options.text && !options.poll) {
+      throw new Error("createStory requires at least one of photo (base64 JPEG), text, or poll.");
+    }
+    if (options.songLink !== undefined && options.musicId !== undefined) {
+      throw new Error("createStory cannot specify both songLink and musicId.");
+    }
+    const body: Record<string, unknown> = {
+      public: options.isPublic ?? false,
+      clientID: options.clientID ?? crypto.randomUUID(),
+    };
+    if (options.photo !== undefined) body.photo = options.photo;
+    if (options.text !== undefined) body.text = options.text;
+    if (options.overlayText !== undefined) body.overlayText = options.overlayText;
+    if (options.notifyTags !== undefined) body.notifyTags = options.notifyTags;
+
+    if (options.poll !== undefined) {
+      const question = options.poll.question.trim();
+      const pollOptions = options.poll.options.map((o) => o.trim()).filter((o) => o.length > 0);
+      if (!question) {
+        throw new Error("createStory poll requires a non-empty question.");
+      }
+      if (pollOptions.length < 2 || pollOptions.length > 4) {
+        throw new Error("createStory poll requires between 2 and 4 non-empty options.");
+      }
+      body.poll = {
+        question,
+        options: pollOptions,
+        x: options.poll.x ?? 0.5,
+        y: options.poll.y ?? 0.5,
+        scale: options.poll.scale ?? 1,
+        rotation: options.poll.rotation ?? 0,
+        aspect: options.poll.aspect ?? 0.75,
+      };
+    }
+
+    if (options.songLink !== undefined) {
+      body.songLink = parseAppleMusicSongLink(options.songLink).songLink;
+    }
+    if (options.musicId !== undefined) body.musicId = options.musicId;
+    if (options.musicVolume !== undefined) body.musicVolume = options.musicVolume;
+    if (options.originalVolume !== undefined) body.originalVolume = options.originalVolume;
+
+    const res = await this.transport.request<CreateStoryResponse>({
+      method: "POST",
+      path: "/stories",
+      body,
+    });
+    if (!res.data || !isRecord(res.data) || typeof res.data.id !== "string") {
+      throw new Error("POST /stories did not return a story id.");
+    }
+    return res.data;
+  }
+
+  /** POST /stories/{storyId} — delete one of your published stories ({ action: "delete" }). */
+  async deleteStory(storyId: string): Promise<OkResponse> {
+    const normalizedId = encodeURIComponent(storyId);
+    const res = await this.transport.request<OkResponse>({
+      method: "POST",
+      path: `/stories/${normalizedId}`,
+      body: { action: "delete" },
+    });
+    if (!res.data || !isRecord(res.data)) {
+      throw new Error(`POST /stories/${normalizedId} (delete) returned an invalid payload.`);
+    }
+    return res.data;
+  }
+
+  /** GET /stories/{storyId}/viewers — list users who viewed one of your stories. */
+  async getStoryViewers(storyId: string): Promise<StoryViewersResponse> {
+    const normalizedId = encodeURIComponent(storyId);
+    const res = await this.transport.request<StoryViewersResponse>({
+      method: "GET",
+      path: `/stories/${normalizedId}/viewers`,
+    });
+    if (!res.data || !isRecord(res.data)) {
+      throw new Error(`GET /stories/${normalizedId}/viewers returned an invalid payload.`);
+    }
+    return res.data;
+  }
+
+  /** List events/meetups via GET /state (no standalone GET /events endpoint exists). */
+  async listEvents(options: { forceRefresh?: boolean } = {}): Promise<MeetupEvent[]> {
+    const state = await this.ensureState(options);
+    return state.events ?? [];
+  }
+
+  /** GET /profiles/{userId} — fetch a member's full profile, bio, pins, and stories. */
+  async getProfile(userId: string): Promise<ProfileDetailResponse> {
+    const normalizedId = encodeURIComponent(userId);
+    const res = await this.transport.request<ProfileDetailResponse>({
+      method: "GET",
+      path: `/profiles/${normalizedId}`,
+    });
+    if (!res.data || !isRecord(res.data)) {
+      throw new Error(`GET /profiles/${normalizedId} returned an invalid payload.`);
+    }
+    return res.data;
+  }
+
+  /** POST /find — look up a user by exact username. */
+  async findUser(username: string): Promise<UserProfile> {
+    const res = await this.transport.request<unknown>({
+      method: "POST",
+      path: "/find",
+      body: { username },
+    });
+    return unwrapUserProfile(res.data, "POST /find");
+  }
+
+  /** POST /discover — search or browse public discovery. */
+  async discoverUsers(options: DiscoverUsersOptions = {}): Promise<DiscoverResponse> {
+    const body: Record<string, string> = {};
+    if (options.query !== undefined) body.query = options.query;
+    if (options.cursor !== undefined) body.cursor = options.cursor;
+    const res = await this.transport.request<DiscoverResponse>({
+      method: "POST",
+      path: "/discover",
+      body,
+    });
+    if (!res.data || !isRecord(res.data)) {
+      throw new Error("POST /discover returned an invalid payload.");
+    }
+    return res.data;
+  }
+
+  /**
+   * POST /links — manage friend relationships.
+   * Server accepts exactly three actions: "request", "accept", and "remove"
+   * ("remove" declines an incoming request, cancels an outgoing request, or removes a friend).
+   */
+  async sendLinkAction(userId: string, action: LinkAction): Promise<OkResponse> {
+    const res = await this.transport.request<OkResponse>({
+      method: "POST",
+      path: "/links",
+      body: { user: userId, action },
+    });
+    if (!res.data || !isRecord(res.data)) {
+      throw new Error(`POST /links (${action}) returned an invalid payload.`);
+    }
+    return res.data;
+  }
+
+  /** Send a friend request (POST /links { user, action: "request" }). */
+  async addFriend(userId: string): Promise<OkResponse> {
+    return this.sendLinkAction(userId, "request");
+  }
+
+  /** Accept an incoming friend request (POST /links { user, action: "accept" }). */
+  async acceptFriend(userId: string): Promise<OkResponse> {
+    return this.sendLinkAction(userId, "accept");
+  }
+
+  /** Decline an incoming friend request (POST /links { user, action: "remove" }). */
+  async declineFriend(userId: string): Promise<OkResponse> {
+    return this.sendLinkAction(userId, "remove");
+  }
+
+  /** Cancel an outgoing friend request or unfriend an existing friend (POST /links { user, action: "remove" }). */
+  async cancelFriend(userId: string): Promise<OkResponse> {
+    return this.sendLinkAction(userId, "remove");
+  }
+
+  /** POST /notifications/history — fetch paginated notification history. */
+  async listNotifications(
+    options: ListNotificationsOptions = {},
+  ): Promise<NotificationsHistoryResponse> {
+    const body: Record<string, unknown> = {};
+    if (options.newFirst !== undefined) body.newFirst = options.newFirst;
+    if (options.before !== undefined) body.before = options.before;
+    if (options.skip !== undefined) body.skip = options.skip;
+    const res = await this.transport.request<NotificationsHistoryResponse>({
+      method: "POST",
+      path: "/notifications/history",
+      body,
+    });
+    if (!res.data || !isRecord(res.data)) {
+      throw new Error("POST /notifications/history returned an invalid payload.");
+    }
+    return res.data;
+  }
+
+  /** Convert a Date, ISO-8601 string, or numeric epoch (seconds or ms) into integer Unix epoch seconds. */
+  private static toEpochSeconds(input: number | string | Date): number {
+    let seconds: number;
+    if (input instanceof Date) {
+      seconds = Math.floor(input.getTime() / 1000);
+    } else if (typeof input === "number") {
+      seconds = input > 1e12 ? Math.floor(input / 1000) : Math.floor(input);
+    } else {
+      const trimmed = input.trim();
+      if (/^\d+(\.\d+)?$/.test(trimmed)) {
+        const num = Number(trimmed);
+        seconds = num > 1e12 ? Math.floor(num / 1000) : Math.floor(num);
+      } else {
+        const parsed = Date.parse(trimmed);
+        seconds = Math.floor(parsed / 1000);
+      }
+    }
+    if (!Number.isFinite(seconds) || seconds <= 0) {
+      throw new Error(`Invalid event date: ${String(input)}`);
+    }
+    return seconds;
+  }
+
+  /**
+   * POST /events — create a new event / meetup.
+   * Verified live: returns { ok: true, id: "<uuid>" } and auto-adds the host as going.
+   */
+  async createEvent(options: CreateEventOptions): Promise<CreateEventResponse> {
+    const title = options.title.trim();
+    const location = options.location.trim();
+    if (!title) throw new Error("createEvent requires a non-empty title.");
+    if (!location) throw new Error("createEvent requires a non-empty location.");
+
+    const body: Record<string, unknown> = {
+      title,
+      location,
+      date: ApolloClient.toEpochSeconds(options.date),
+      visibility: options.visibility ?? "friends",
+    };
+    if (options.latitude !== undefined) body.latitude = options.latitude;
+    if (options.longitude !== undefined) body.longitude = options.longitude;
+    if (options.photo !== undefined) body.photo = options.photo;
+    if (options.invitees !== undefined) body.invitees = options.invitees;
+    if (options.clientID !== undefined) body.clientID = options.clientID;
+
+    const res = await this.transport.request<CreateEventResponse>({
+      method: "POST",
+      path: "/events",
+      body,
+    });
+    if (!res.data || !isRecord(res.data) || typeof res.data.id !== "string") {
+      throw new Error("POST /events (create) returned an invalid payload.");
+    }
+    return res.data;
+  }
+
+  /**
+   * POST /events — set your RSVP (going: true/false) and/or add invitees.
+   * Verified live: { event, going, revision?, invitees? } -> { ok: true }.
+   */
+  async rsvpEvent(options: RsvpEventOptions): Promise<OkResponse> {
+    if (!options.eventId.trim()) {
+      throw new Error("rsvpEvent requires a non-empty eventId.");
+    }
+    const body: Record<string, unknown> = {
+      event: options.eventId,
+      going: options.going,
+    };
+    if (options.revision !== undefined) body.revision = options.revision;
+    if (options.invitees !== undefined) body.invitees = options.invitees;
+
+    const res = await this.transport.request<OkResponse>({
+      method: "POST",
+      path: "/events",
+      body,
+    });
+    if (!res.data || !isRecord(res.data)) {
+      throw new Error("POST /events (rsvp) returned an invalid payload.");
+    }
+    return res.data;
+  }
+
+  /**
+   * POST /events — cancel an event you host.
+   * Verified live: { event, action: "cancel", revision? } -> { ok: true }.
+   */
+  async cancelEvent(options: CancelEventOptions): Promise<OkResponse> {
+    if (!options.eventId.trim()) {
+      throw new Error("cancelEvent requires a non-empty eventId.");
+    }
+    const body: Record<string, unknown> = {
+      event: options.eventId,
+      action: "cancel",
+    };
+    if (options.revision !== undefined) body.revision = options.revision;
+
+    const res = await this.transport.request<OkResponse>({
+      method: "POST",
+      path: "/events",
+      body,
+    });
+    if (!res.data || !isRecord(res.data)) {
+      throw new Error("POST /events (cancel) returned an invalid payload.");
+    }
+    return res.data;
+  }
+}

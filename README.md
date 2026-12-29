@@ -1,0 +1,117 @@
+# Apollo SDK (unofficial)
+
+Unofficial TypeScript client SDK (`@blahajcoding/apollo-client`) and Model Context Protocol server (`@blahajcoding/apollo-mcp`) for the **Apollo Social** iOS app (`com.asherdipps.Friends.dev`).
+
+> **Disclaimer:** This project is **unofficial** and was produced by reverse-engineering the Apollo Social iOS app. It is **not affiliated with, endorsed by, or supported by Apollo Social or its author**. The API is private and may change without notice.
+
+The MCP server supports both **stdio** and **Streamable HTTP** transports and exposes **23 tools** across reading, messaging, stories (including polls and Apple Music song mentions), friends, events, profile, and bio.
+
+- API wire shapes: [SHAPES.md](./SHAPES.md)
+- Authentication (Google OAuth PKCE, session tokens, HTTP auth): [AUTH.md](./AUTH.md)
+- systemd deployment notes: [deploy/README-deploy.md](./deploy/README-deploy.md)
+
+## Install
+
+Packages are published to **GitHub Packages**. GitHub Packages requires a GitHub token even for public packages. Add this to your user `~/.npmrc` (do not commit the token):
+
+```ini
+@blahajcoding:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=YOUR_GITHUB_TOKEN
+```
+
+Use a personal access token (classic) with the `read:packages` scope. Then:
+
+```bash
+npm install @blahajcoding/apollo-client
+```
+
+The MCP server package is `@blahajcoding/apollo-mcp`.
+
+## SDK usage
+
+```ts
+import { ApolloClient } from "@blahajcoding/apollo-client";
+
+const client = new ApolloClient({
+  token: process.env.APOLLO_SESSION_TOKEN,
+});
+
+const me = await client.getMe();
+console.log(me.username);
+
+const rooms = await client.listRooms();
+const roomId = rooms[0]?.id;
+if (roomId) {
+  await client.sendMessage(roomId, { text: "hello from the SDK" });
+}
+
+await client.createStory({
+  text: "hello from the SDK",
+  isPublic: false,
+  poll: { question: "Ship it?", options: ["Yes", "Not yet"] },
+});
+
+await client.setBio("building with the unofficial Apollo SDK");
+```
+
+`ApolloClient` sends `User-Agent: curl/8.4.0` by default, because the API's Cloudflare layer rejects some default HTTP library user agents. See [AUTH.md](./AUTH.md) for how to obtain a session token.
+
+## MCP server
+
+23 tools:
+
+| Area | Tools |
+|---|---|
+| Read | `apollo_get_me`, `apollo_list_chats`, `apollo_read_chat`, `apollo_list_stories`, `apollo_get_story_viewers`, `apollo_list_events`, `apollo_get_profile`, `apollo_find_user`, `apollo_list_notifications` |
+| Messaging | `apollo_send_message`, `apollo_react_message`, `apollo_unsend_message` |
+| Stories | `apollo_create_story` (photo/text, optional poll, optional Apple Music `songLink`), `apollo_delete_story` |
+| Friends | `apollo_add_friend`, `apollo_accept_friend`, `apollo_decline_friend`, `apollo_cancel_friend` |
+| Profile | `apollo_set_profile`, `apollo_set_bio` |
+| Events | `apollo_create_event`, `apollo_rsvp_event`, `apollo_cancel_event` |
+
+Pass `--read-only` or set `APOLLO_READ_ONLY=1` to expose only the 9 read-only tools.
+
+### stdio (default)
+
+```bash
+export APOLLO_SESSION_TOKEN="<your-session-token>"
+node packages/apollo-mcp/dist/src/index.js
+```
+
+### Streamable HTTP
+
+```bash
+export APOLLO_SESSION_TOKEN="<your-apollo-session-token>"
+export APOLLO_MCP_HOST="127.0.0.1"
+export APOLLO_MCP_PORT="8765"
+export APOLLO_MCP_PATH="/mcp"
+export APOLLO_MCP_AUTH_TOKEN="<a-strong-random-bearer>"   # recommended whenever the server is reachable beyond localhost
+
+node packages/apollo-mcp/dist/src/index.js --http
+```
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `APOLLO_SESSION_TOKEN` | *(required)* | Apollo Social API bearer token |
+| `APOLLO_MCP_HTTP` | unset | Set to `1` (or pass `--http`) for Streamable HTTP |
+| `APOLLO_MCP_HOST` | `0.0.0.0` | Bind address |
+| `APOLLO_MCP_PORT` | `8765` | Listen port |
+| `APOLLO_MCP_PATH` | `/mcp` | MCP endpoint path |
+| `APOLLO_MCP_AUTH_TOKEN` | unset | If set, `/mcp` requires `Authorization: Bearer <token>`. If unset, no inbound auth is enforced. |
+| `APOLLO_READ_ONLY` | unset | Set to `1` (or pass `--read-only`) for the 9 read-only tools |
+| `APOLLO_API_BASE_URL` | `https://friends-mobile-api.asherdipps.chatgpt.site` | Override the upstream API base URL |
+
+## Develop
+
+```bash
+pnpm install
+pnpm build
+pnpm typecheck
+pnpm test
+```
+
+npm workspaces also work (`npm install && npm run build && npm test`).
+
+## License
+
+[MIT](./LICENSE) © 2026 Juniper

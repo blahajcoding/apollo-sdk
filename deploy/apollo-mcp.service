@@ -1,0 +1,27 @@
+[Unit]
+Description=Apollo Social Unofficial MCP Server (Streamable HTTP)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=venus
+Group=venus
+WorkingDirectory=/opt/apollo-mcp
+# Environment file containing APOLLO_SESSION_TOKEN and optional APOLLO_MCP_* settings.
+# Create with chmod 600 and chown venus:venus (or root:venus 640 if using /etc/apollo-mcp.env).
+EnvironmentFile=/home/venus/.config/apollo-mcp/env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/env node /opt/apollo-mcp/packages/apollo-mcp/dist/src/index.js --http
+Restart=on-failure
+RestartSec=3
+
+# Basic hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadOnlyPaths=/opt/apollo-mcp
+
+[Install]
+WantedBy=multi-user.target

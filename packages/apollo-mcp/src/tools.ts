@@ -1,0 +1,571 @@
+import fs from "node:fs/promises";
+import { lookupAppleMusicSong, type ApolloClient } from "@blahajcoding/apollo-client";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+
+export const PHASE1_READ_ONLY_TOOL_NAMES = [
+  "apollo_get_me",
+  "apollo_list_chats",
+  "apollo_read_chat",
+  "apollo_list_stories",
+  "apollo_get_story_viewers",
+  "apollo_list_events",
+  "apollo_get_profile",
+  "apollo_find_user",
+  "apollo_list_notifications",
+] as const;
+
+export const PHASE2_MUTATING_TOOL_NAMES = [
+  "apollo_send_message",
+  "apollo_react_message",
+  "apollo_unsend_message",
+  "apollo_create_story",
+  "apollo_delete_story",
+  "apollo_add_friend",
+  "apollo_accept_friend",
+  "apollo_decline_friend",
+  "apollo_cancel_friend",
+  "apollo_set_profile",
+  "apollo_set_bio",
+] as const;
+
+export const PHASE3_EVENT_TOOL_NAMES = [
+  "apollo_create_event",
+  "apollo_rsvp_event",
+  "apollo_cancel_event",
+] as const;
+
+export const ALL_TOOL_NAMES = [
+  ...PHASE1_READ_ONLY_TOOL_NAMES,
+  ...PHASE2_MUTATING_TOOL_NAMES,
+  ...PHASE3_EVENT_TOOL_NAMES,
+] as const;
+
+function jsonResult(data: unknown) {
+  return {
+    content: [
+      {
+        type: "text" as const,
+        text: JSON.stringify(data, null, 2),
+      },
+    ],
+  };
+}
+
+async function resolveUserId(
+  client: ApolloClient,
+  input: { userId?: string; username?: string },
+): Promise<string> {
+  if (input.userId) return input.userId;
+  if (input.username) {
+    const clean = input.username.replace(/^@/, "");
+    const user = await client.findUser(clean);
+    return user.id;
+  }
+  throw new Error("Provide either userId or username.");
+}
+
+async function readFileAsBase64(filePath: string): Promise<string> {
+  const bytes = await fs.readFile(filePath);
+  return bytes.toString("base64");
+}
+
+/**
+ * Registers Phase 1 read-only Apollo Social MCP tools.
+ */
+export function registerApolloReadTools(server: McpServer, client: ApolloClient): void {
+  const readOnlyAnnotations = {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: true,
+  };
+
+  server.tool(
+    "apollo_get_me",
+    "Verify the Apollo Social session token and return the authenticated user's profile (GET /me).",
+    {},
+    readOnlyAnnotations,
+    async () => {
+      const profile = await client.getMe();
+      return jsonResult(profile);
+    },
+  );
+
+  server.tool(
+    "apollo_list_chats",
+    "List Apollo Social chat rooms/conversations with unread counts, members, and latest message previews (via GET /state with ETag caching).",
+    {
+      forceRefresh: z
+        .boolean()
+        .optional()
+        .describe("Set true to bypass the cached ETag and fetch a fresh state snapshot."),
+    },
+    readOnlyAnnotations,
+    async ({ forceRefresh }) => {
+      const rooms = await client.listRooms({ forceRefresh });
+      return jsonResult({ count: rooms.length, rooms });
+    },
+  );
+
+  server.tool(
+    "apollo_read_chat",
+    "Read messages in a specific Apollo Social chat room. Fetches latest messages via GET /state (with X-Huddle-Room) and optionally paginates earlier history via POST /rooms/{id}/history.",
+    {
+      roomId: z.string().min(1).describe("Room UUID (case-insensitive; lowercased automatically)."),
+      before: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe("Optional message sequence number (seq) to load earlier messages before."),
+    },
+    readOnlyAnnotations,
+    async ({ roomId, before }) => {
+      if (before !== undefined) {
+        const history = await client.getRoomHistory(roomId, { before });
+        return jsonResult({ roomId: roomId.toLowerCase(), source: "history", ...history });
+      }
+      const polled = await client.pollState({ roomId, ignoreCachedEtag: true });
+      const state = polled.kind === "updated" ? polled.state : client.getCachedState();
+      const targetId = roomId.toLowerCase();
+      const room = state?.rooms.find((r) => r.id.toLowerCase() === targetId) ?? null;
+      return jsonResult({
+        roomId: targetId,
+        source: "state",
+        found: room !== null,
+        room,
+      });
+    },
+  );
+
+  server.tool(
+    "apollo_list_stories",
+    "List active Apollo Social stories (author, text, poll, viewed status, view count) via GET /state.",
+    {
+      forceRefresh: z
+        .boolean()
+        .optional()
+        .describe("Set true to bypass the cached ETag and fetch a fresh state snapshot."),
+    },
+    readOnlyAnnotations,
+    async ({ forceRefresh }) => {
+      const stories = await client.listStories({ forceRefresh });
+      return jsonResult({ count: stories.length, stories });
+    },
+  );
+
+  server.tool(
+    "apollo_get_story_viewers",
+    "List users who viewed one of your Apollo Social stories (GET /stories/{storyId}/viewers).",
+    {
+      storyId: z.string().min(1).describe("Story ID."),
+    },
+    readOnlyAnnotations,
+    async ({ storyId }) => {
+      const viewers = await client.getStoryViewers(storyId);
+      return jsonResult({ storyId, ...viewers });
+    },
+  );
+
+  server.tool(
+    "apollo_list_events",
+    "List Apollo Social meetups/events, locations, dates, and RSVP status via GET /state.",
+    {
+      forceRefresh: z
+        .boolean()
+        .optional()
+        .describe("Set true to bypass the cached ETag and fetch a fresh state snapshot."),
+    },
+    readOnlyAnnotations,
+    async ({ forceRefresh }) => {
+      const events = await client.listEvents({ forceRefresh });
+      return jsonResult({ count: events.length, events });
+    },
+  );
+
+  server.tool(
+    "apollo_get_profile",
+    "Fetch a member's full Apollo Social profile including bio, friend count, pinned stories, and privacy settings (GET /profiles/{userId}).",
+    {
+      userId: z.string().min(1).describe("Target user ID."),
+    },
+    readOnlyAnnotations,
+    async ({ userId }) => {
+      const profile = await client.getProfile(userId);
+      return jsonResult(profile);
+    },
+  );
+
+  server.tool(
+    "apollo_find_user",
+    "Look up an Apollo Social user by exact username (POST /find) or search public discovery (POST /discover).",
+    {
+      username: z
+        .string()
+        .min(1)
+        .optional()
+        .describe("Exact username to look up via POST /find."),
+      query: z
+        .string()
+        .optional()
+        .describe("Discovery search query via POST /discover (used when username is not provided)."),
+      cursor: z
+        .string()
+        .optional()
+        .describe("Pagination cursor returned by a previous discovery search."),
+    },
+    readOnlyAnnotations,
+    async ({ username, query, cursor }) => {
+      if (username) {
+        const user = await client.findUser(username);
+        return jsonResult({ mode: "find", user });
+      }
+      const results = await client.discoverUsers({ query, cursor });
+      return jsonResult({ mode: "discover", ...results });
+    },
+  );
+
+  server.tool(
+    "apollo_list_notifications",
+    "Fetch paginated Apollo Social notification history (POST /notifications/history).",
+    {
+      newFirst: z.boolean().optional().describe("Sort newest notifications first."),
+      before: z
+        .union([z.string(), z.number()])
+        .optional()
+        .describe("Cursor timestamp/id to paginate older notifications."),
+      skip: z.number().int().nonnegative().optional().describe("Offset cursor from previous response."),
+    },
+    readOnlyAnnotations,
+    async ({ newFirst, before, skip }) => {
+      const history = await client.listNotifications({ newFirst, before, skip });
+      return jsonResult(history);
+    },
+  );
+}
+
+/**
+ * Registers Phase 2 mutating Apollo Social MCP tools (messaging, stories, friends, profile).
+ */
+export function registerApolloMutatingTools(server: McpServer, client: ApolloClient): void {
+  const writeAnnotations = {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: true,
+  };
+
+  const destructiveAnnotations = {
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: true,
+    openWorldHint: true,
+  };
+
+  server.tool(
+    "apollo_send_message",
+    "Send a message to an Apollo Social chat room (POST /rooms/{roomId}). If roomId is omitted, opens/creates a DM room via POST /rooms using userId or username.",
+    {
+      roomId: z.string().min(1).optional().describe("Target room UUID. Optional if userId or username is provided."),
+      userId: z.string().min(1).optional().describe("Recipient user ID (used to open a DM room via POST /rooms when roomId is omitted)."),
+      username: z.string().min(1).optional().describe("Recipient username (resolved via POST /find when roomId and userId are omitted)."),
+      text: z.string().optional().describe("Message text body."),
+      photoPath: z.string().min(1).optional().describe("Optional local image file path to attach as base64 photo."),
+      snap: z.boolean().optional().describe("Send photo as view-once snap."),
+      gifID: z.string().min(1).optional().describe("Optional Giphy GIF ID."),
+      clientID: z.string().min(1).optional().describe("Optional idempotency UUID (auto-generated if omitted)."),
+      autoRead: z.boolean().optional().describe("Mark room read automatically (default true)."),
+      requestReceipts: z.boolean().optional().describe("Request delivery/read receipts (default true)."),
+    },
+    writeAnnotations,
+    async ({ roomId, userId, username, text, photoPath, snap, gifID, clientID, autoRead, requestReceipts }) => {
+      let targetRoomId: string;
+      if (roomId) {
+        targetRoomId = roomId;
+      } else {
+        const recipientId = await resolveUserId(client, { userId, username });
+        const created = await client.createRoom([recipientId]);
+        if (typeof created.id !== "string") {
+          throw new Error("POST /rooms did not return a room id.");
+        }
+        targetRoomId = created.id;
+      }
+
+      const photo = photoPath ? await readFileAsBase64(photoPath) : undefined;
+      const reply = await client.sendMessage(targetRoomId, {
+        text,
+        photo,
+        snap,
+        gifID,
+        clientID,
+        autoRead,
+        requestReceipts,
+      });
+      return jsonResult({ roomId: targetRoomId.toLowerCase(), ...reply });
+    },
+  );
+
+  server.tool(
+    "apollo_react_message",
+    "Add, change, or clear an emoji reaction on an Apollo Social message (POST /messages/{seq}/reaction).",
+    {
+      messageSeq: z.union([z.number().int().positive(), z.string().min(1)]).describe("Message sequence number (seq)."),
+      reaction: z.string().describe("Emoji reaction (e.g. '👍'), or empty string '' to clear your reaction."),
+    },
+    writeAnnotations,
+    async ({ messageSeq, reaction }) => {
+      const reply = await client.reactMessage(messageSeq, reaction);
+      return jsonResult({ messageSeq, reaction, ...reply });
+    },
+  );
+
+  server.tool(
+    "apollo_unsend_message",
+    "Unsend/delete a message you previously sent (POST /messages/{seq}/unsend).",
+    {
+      messageSeq: z.union([z.number().int().positive(), z.string().min(1)]).describe("Message sequence number (seq) to unsend."),
+    },
+    destructiveAnnotations,
+    async ({ messageSeq }) => {
+      const reply = await client.unsendMessage(messageSeq);
+      return jsonResult({ messageSeq, ...reply });
+    },
+  );
+
+  server.tool(
+    "apollo_create_story",
+    "Publish a photo and/or text story on Apollo Social (POST /stories), optionally with an interactive poll and/or an Apple Music song mention.",
+    {
+      photoPath: z.string().min(1).optional().describe("Local path to a JPEG image to upload as base64 photo."),
+      photoBase64: z.string().min(1).optional().describe("Raw base64-encoded JPEG image (alternative to photoPath)."),
+      text: z.string().optional().describe("Story caption or text-only story content."),
+      isPublic: z.boolean().optional().describe("True for a public story; false (default) for friends-only."),
+      clientID: z.string().min(1).optional().describe("Optional client idempotency UUID."),
+      overlayText: z.string().optional().describe("Optional overlay text."),
+      notifyTags: z.array(z.string()).optional().describe("Optional user IDs to notify/tag."),
+      poll: z
+        .object({
+          question: z.string().min(1).describe("Poll question text."),
+          options: z.array(z.string().min(1)).min(2).max(4).describe("2 to 4 answer options."),
+          x: z.number().optional().describe("Normalized X center (default 0.5)."),
+          y: z.number().optional().describe("Normalized Y center (default 0.5)."),
+          scale: z.number().optional().describe("Sticker scale (default 1.0)."),
+          rotation: z.number().optional().describe("Sticker rotation (default 0)."),
+          aspect: z.number().optional().describe("Sticker aspect ratio (default 0.75)."),
+        })
+        .optional()
+        .describe("Optional interactive poll sticker attached to the story."),
+      songLink: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(
+          "Optional Apple Music song URL (e.g. https://music.apple.com/us/song/... or .../album/...?i=<trackId>) or canonical apple:<cc>:<trackId>. Normalized to apple:<cc>:<trackId>.",
+        ),
+      verifySong: z
+        .boolean()
+        .optional()
+        .describe("If true and songLink is provided, also look up trackName/artistName via https://itunes.apple.com/lookup and include it in the tool response."),
+    },
+    writeAnnotations,
+    async ({ photoPath, photoBase64, text, isPublic, clientID, overlayText, notifyTags, poll, songLink, verifySong }) => {
+      const photo = photoPath ? await readFileAsBase64(photoPath) : photoBase64;
+      const resolvedSong = songLink && verifySong ? await lookupAppleMusicSong(songLink) : undefined;
+      const created = await client.createStory({
+        photo,
+        text,
+        isPublic,
+        clientID,
+        overlayText,
+        notifyTags,
+        poll,
+        songLink: resolvedSong?.songLink ?? songLink,
+      });
+      return jsonResult(resolvedSong ? { ...created, song: resolvedSong } : created);
+    },
+  );
+
+  server.tool(
+    "apollo_delete_story",
+    "Delete one of your published Apollo Social stories (POST /stories/{storyId} with { action: 'delete' }).",
+    {
+      storyId: z.string().min(1).describe("Story UUID to delete."),
+    },
+    destructiveAnnotations,
+    async ({ storyId }) => {
+      const result = await client.deleteStory(storyId);
+      return jsonResult({ storyId, ...result });
+    },
+  );
+
+  server.tool(
+    "apollo_add_friend",
+    "Send a friend request to an Apollo Social user by userId or username (POST /links { user, action: 'request' }).",
+    {
+      userId: z.string().min(1).optional().describe("Target user UUID."),
+      username: z.string().min(1).optional().describe("Target username (resolved via POST /find if userId is omitted)."),
+    },
+    writeAnnotations,
+    async ({ userId, username }) => {
+      const targetId = await resolveUserId(client, { userId, username });
+      const result = await client.addFriend(targetId);
+      return jsonResult({ userId: targetId, action: "request", ...result });
+    },
+  );
+
+  server.tool(
+    "apollo_accept_friend",
+    "Accept an incoming friend request by userId or username (POST /links { user, action: 'accept' }).",
+    {
+      userId: z.string().min(1).optional().describe("Requester user UUID."),
+      username: z.string().min(1).optional().describe("Requester username (resolved via POST /find if userId is omitted)."),
+    },
+    writeAnnotations,
+    async ({ userId, username }) => {
+      const targetId = await resolveUserId(client, { userId, username });
+      const result = await client.acceptFriend(targetId);
+      return jsonResult({ userId: targetId, action: "accept", ...result });
+    },
+  );
+
+  server.tool(
+    "apollo_decline_friend",
+    "Decline an incoming friend request by userId or username (POST /links { user, action: 'remove' }).",
+    {
+      userId: z.string().min(1).optional().describe("Requester user UUID."),
+      username: z.string().min(1).optional().describe("Requester username (resolved via POST /find if userId is omitted)."),
+    },
+    destructiveAnnotations,
+    async ({ userId, username }) => {
+      const targetId = await resolveUserId(client, { userId, username });
+      const result = await client.declineFriend(targetId);
+      return jsonResult({ userId: targetId, action: "remove", ...result });
+    },
+  );
+
+  server.tool(
+    "apollo_cancel_friend",
+    "Cancel an outgoing friend request or remove an existing friend by userId or username (POST /links { user, action: 'remove' }).",
+    {
+      userId: z.string().min(1).optional().describe("Target user UUID."),
+      username: z.string().min(1).optional().describe("Target username (resolved via POST /find if userId is omitted)."),
+    },
+    destructiveAnnotations,
+    async ({ userId, username }) => {
+      const targetId = await resolveUserId(client, { userId, username });
+      const result = await client.cancelFriend(targetId);
+      return jsonResult({ userId: targetId, action: "remove", ...result });
+    },
+  );
+
+  server.tool(
+    "apollo_set_profile",
+    "Update your Apollo Social profile name, username, birthday (YYYY-MM-DD, adult DOB), and/or avatar image via PUT /me.",
+    {
+      name: z.string().min(1).optional().describe("Display name (defaults to current profile name if omitted)."),
+      username: z.string().min(1).optional().describe("Username handle without @ (defaults to current username if omitted)."),
+      birthday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Birthday in YYYY-MM-DD format (adult DOB required by server; defaults to current birthday if omitted)."),
+      avatarPath: z.string().min(1).optional().describe("Local path to a JPEG avatar image (~512px / <= ~30KB recommended; base64-encoded into `avatar`)."),
+    },
+    writeAnnotations,
+    async ({ name, username, birthday, avatarPath }) => {
+      const avatar = avatarPath ? await readFileAsBase64(avatarPath) : undefined;
+      const profile = await client.setProfile({
+        name,
+        username: username?.replace(/^@/, ""),
+        birthday,
+        avatar,
+      });
+      return jsonResult(profile);
+    },
+  );
+
+  server.tool(
+    "apollo_set_bio",
+    "Set or clear your Apollo Social profile bio via POST /me/bio. @username mentions are parsed by the server. Returns { ok, bioMentions }.",
+    {
+      bio: z.string().describe("New profile bio. Include @username to mention users. Pass an empty string (\"\") to clear the bio."),
+    },
+    { ...writeAnnotations, idempotentHint: true },
+    async ({ bio }) => {
+      const result = await client.setBio(bio);
+      return jsonResult({ ok: result.ok, bioMentions: result.bioMentions });
+    },
+  );
+
+  server.tool(
+    "apollo_create_event",
+    "Create an Apollo Social event/meetup via POST /events. Defaults to 'friends' visibility. Returns { ok: true, id }.",
+    {
+      title: z.string().min(1).describe("Event title."),
+      location: z.string().min(1).describe("Event location / venue name or address."),
+      date: z
+        .union([z.number(), z.string().min(1)])
+        .describe("Event start time as Unix epoch seconds (e.g. 1798600679) or ISO-8601 string (e.g. '2026-12-30T19:00:00Z')."),
+      visibility: z
+        .enum(["public", "friends", "private"])
+        .optional()
+        .describe("Who can see the event: 'friends' (default), 'private' (invite-only), or 'public'."),
+      latitude: z.number().optional().describe("Optional venue latitude."),
+      longitude: z.number().optional().describe("Optional venue longitude."),
+      photoPath: z.string().min(1).optional().describe("Optional local path to a JPEG cover photo (base64-encoded into 'photo')."),
+      invitees: z.array(z.string().min(1)).optional().describe("Optional list of friend user UUIDs to invite."),
+      clientID: z.string().min(1).optional().describe("Optional client-generated idempotency ID."),
+    },
+    writeAnnotations,
+    async ({ title, location, date, visibility, latitude, longitude, photoPath, invitees, clientID }) => {
+      const photo = photoPath ? await readFileAsBase64(photoPath) : undefined;
+      const result = await client.createEvent({
+        title,
+        location,
+        date,
+        visibility,
+        latitude,
+        longitude,
+        photo,
+        invitees,
+        clientID,
+      });
+      return jsonResult(result);
+    },
+  );
+
+  server.tool(
+    "apollo_rsvp_event",
+    "Set your RSVP status (going: true or false) for an Apollo Social event via POST /events.",
+    {
+      eventId: z.string().min(1).describe("Event UUID (from apollo_list_events)."),
+      going: z.boolean().describe("true to mark yourself as going; false to un-RSVP / mark not going."),
+      revision: z.number().int().optional().describe("Optional event revision number from apollo_list_events."),
+      invitees: z.array(z.string().min(1)).optional().describe("Optional additional friend user UUIDs to invite."),
+    },
+    writeAnnotations,
+    async ({ eventId, going, revision, invitees }) => {
+      const result = await client.rsvpEvent({ eventId, going, revision, invitees });
+      return jsonResult({ eventId, going, ...result });
+    },
+  );
+
+  server.tool(
+    "apollo_cancel_event",
+    "Cancel an Apollo Social event you host via POST /events { event, action: 'cancel' }.",
+    {
+      eventId: z.string().min(1).describe("Event UUID to cancel."),
+      revision: z.number().int().optional().describe("Optional event revision number."),
+    },
+    destructiveAnnotations,
+    async ({ eventId, revision }) => {
+      const result = await client.cancelEvent({ eventId, revision });
+      return jsonResult({ eventId, action: "cancel", ...result });
+    },
+  );
+}
+
+/**
+ * Registers all Apollo Social MCP tools (Phase 1 read-only + Phase 2/3 mutating).
+ */
+export function registerApolloTools(server: McpServer, client: ApolloClient): void {
+  registerApolloReadTools(server, client);
+  registerApolloMutatingTools(server, client);
+}

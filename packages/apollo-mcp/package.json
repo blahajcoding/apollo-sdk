@@ -1,0 +1,50 @@
+{
+  "name": "@blahajcoding/apollo-mcp",
+  "version": "0.3.0",
+  "description": "Unofficial Model Context Protocol server for Apollo Social, built on @blahajcoding/apollo-client. Not affiliated with Apollo Social.",
+  "license": "MIT",
+  "author": "Juniper",
+  "keywords": [
+    "apollo",
+    "apollo-social",
+    "unofficial",
+    "mcp",
+    "model-context-protocol"
+  ],
+  "type": "module",
+  "bin": {
+    "apollo-mcp": "./dist/src/index.js"
+  },
+  "main": "./dist/src/index.js",
+  "files": [
+    "dist/src",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/blahajcoding/apollo-unofficial.git",
+    "directory": "packages/apollo-mcp"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test dist/test/*.test.js",
+    "prepack": "npm run build"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "@blahajcoding/apollo-client": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.12.1",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  }
+}
