@@ -26,7 +26,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/blahajcoding/apollo-unofficial.git",
+    "url": "git+https://github.com/blahajcoding/apollo-sdk.git",
     "directory": "packages/apollo-mcp"
   },
   "scripts": {
