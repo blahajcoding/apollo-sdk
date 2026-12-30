@@ -150,6 +150,7 @@ All Phase 2 endpoints below were recovered from `decompiled_all.c` and verified 
   }
   ```
   Optional fields from decompile (`L1007180`–`L1007650`): `overlayText`, `notifyTags`, `poll`, `video`.
+  `text` is required, also for a photo without words: send `""` then. Without the key the server returns `{"error":"Check text."}` (seen live 2026-12-30).
   *(Note: `POST /publish/stories` also exists for idempotent retryable uploads and requires `clientID`, returning `400 {"error":"Use a new post identifier."}` if missing.)*
 - **Response:** `{ "id": "<story-uuid>", "mentions": [], "created": 1798513754, "isPublic": false }`.
 

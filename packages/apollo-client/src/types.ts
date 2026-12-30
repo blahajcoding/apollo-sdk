@@ -389,6 +389,7 @@ export interface StoryPollInput {
 
 export interface CreateStoryOptions {
   photo?: string;
+  /** Words of the story. The server requires this field, so it is sent as an empty string when omitted. */
   text?: string;
   isPublic?: boolean;
   clientID?: string;

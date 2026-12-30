@@ -388,6 +388,19 @@ describe("ApolloClient Phase 2 mutating methods (offline mocked fetch)", () => {
     assert.deepEqual(JSON.parse(calls[1]?.body ?? "{}"), { action: "delete" });
   });
 
+  it("createStory sends an empty text for a photo without words, because the server requires the field", async () => {
+    const { fetch, calls } = createMockFetch(() => ({ body: { id: "st-photo", mentions: [], isPublic: false } }));
+    const client = new ApolloClient({ token: "tok-123", fetch });
+
+    await client.createStory({ photo: "AAAA", clientID: "cid-photo" });
+    assert.deepEqual(JSON.parse(calls[0]?.body ?? "{}"), {
+      public: false,
+      clientID: "cid-photo",
+      photo: "AAAA",
+      text: "",
+    });
+  });
+
   it("addFriend, acceptFriend, declineFriend, cancelFriend send POST /links with request/accept/remove", async () => {
     const { fetch, calls } = createMockFetch(() => ({ body: { ok: true } }));
     const client = new ApolloClient({ token: "tok-123", fetch });
