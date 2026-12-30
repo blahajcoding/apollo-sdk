@@ -33,7 +33,7 @@ async function resolveSessionToken(baseUrl: string): Promise<string> {
 function buildMcpServer(client: ApolloClient, readOnly: boolean): McpServer {
   const server = new McpServer({
     name: "apollo-social",
-    version: "0.4.0",
+    version: "0.5.0",
   });
   if (readOnly) {
     registerApolloReadTools(server, client);

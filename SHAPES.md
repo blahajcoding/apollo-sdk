@@ -332,3 +332,25 @@ Seen in real `GET /state` and `POST /notifications/history` replies. They differ
 - **`cursor.skip` is a list**, not a number. It was empty on the first page, so the type of its items is unknown, and sending a non-empty one back has not been tested live.
 - **`chatActivity` is an object** (`typing`, `receipts`), not a boolean.
 - **New fields:** `verified` on profiles, `mutualCount` on discovery results, and the `/state` flags `accountVerified`, `chatPins`, `collaborationInvites`, `conversationSettings`, `messageEditing` and `storyReshares`.
+
+## Privacy and chat settings
+
+### 30. `POST /me/privacy` (`apollo_set_privacy`) — Verified live
+- **Body:** the full object `{"age":"everyone","bio":"everyone","friendCount":"everyone","messages":"friends"}`. A partial body returns HTTP 400 `{"error":"Check the profile privacy settings."}`.
+- **Response:** `{"profilePrivacy":{ "age", "bio", "friendCount", "messages" }}`.
+- Current values: `GET /state` → `profilePrivacy`.
+- All four fields (`age`, `bio`, `friendCount`, `messages`) were verified with `everyone`, `friends`, and `nobody`. `nobody` means only you can see the field, or, for `messages`, no one can message you. Other tested values, including `me`, `private`, and `only_me`, were rejected.
+- `setPrivacy()` reads the current state, merges the requested changes, and sends the complete object.
+
+### 31. `POST /me/chat` (`apollo_set_chat_preferences`) — Verified live
+- **Body:** `{"typing":true,"receipts":true}` (booleans). An empty body returns `{"error":"Check your chat preferences."}`.
+- **Response:** `{"chatActivity":{"typing":true,"receipts":true}}`.
+- Current values: `GET /state` → `chatActivity`.
+- `setChatPreferences()` merges partial changes into the current values before sending both fields.
+
+### 32. `POST /me/blasts` (`apollo_set_blasts_muted`) — Verified live
+- **Body:** `{"muted":true}` or `{"muted":false}`.
+- **Response:** `{"muted":true}` or `{"muted":false}`.
+- Current value: `GET /state` → `blast.muted`.
+
+`apollo_get_privacy` reads all of these from `GET /state` and returns `profilePrivacy`, `chatActivity`, and `blastsMuted`.

@@ -3,3 +3,16 @@ export * from "./http.js";
 export * from "./client.js";
 export * from "./google-auth.js";
 export * from "./song-links.js";
+
+export {
+  PRIVACY_AUDIENCES,
+  type PrivacyAudience,
+  type MessagePrivacyAudience,
+  type PrivacySettings,
+  type SetPrivacyOptions,
+  type ChatPreferences,
+  type SetChatPreferencesOptions,
+  type PrivacySettingsResponse,
+  type ChatPreferencesResponse,
+  type BlastsMutedResponse,
+} from "./privacy.js";

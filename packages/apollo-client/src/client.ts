@@ -2,6 +2,16 @@ import { parseAppleMusicSongLink } from "./song-links.js";
 import crypto from "node:crypto";
 import { toStoryMedia } from "./media.js";
 import {
+  parseChatPreferences,
+  parsePrivacySettings,
+  PRIVACY_FIELDS,
+  validateSettingsPatch,
+  type PrivacySettings,
+  type SetPrivacyOptions,
+  type ChatPreferences,
+  type SetChatPreferencesOptions,
+} from "./privacy.js";
+import {
   ApolloApiError,
   ApolloHttpTransport,
   DEFAULT_APOLLO_BASE_URL,
@@ -90,6 +100,13 @@ export class ApolloClient {
   readonly transport: ApolloHttpTransport;
   private cachedEtag: string | null = null;
   private cachedState: AppState | null = null;
+  private settingsQueue: Promise<unknown> = Promise.resolve();
+
+  private serializeSettings<T>(action: () => Promise<T>): Promise<T> {
+    const next = this.settingsQueue.then(action, action);
+    this.settingsQueue = next.catch(() => undefined);
+    return next;
+  }
 
   constructor(options: ApolloClientOptions = {}) {
     this.transport = new ApolloHttpTransport({
@@ -455,6 +472,70 @@ export class ApolloClient {
       throw new Error("POST " + path + " returned an invalid payload.");
     }
     return res.data;
+  }
+
+  /** Read profile privacy from GET /state (profilePrivacy). */
+  async getPrivacy(): Promise<PrivacySettings> {
+    const state = await this.ensureState({ forceRefresh: true });
+    return parsePrivacySettings(state.profilePrivacy, "GET /state");
+  }
+
+  /** POST /me/privacy — merge changes into current settings and send the full object. */
+  async setPrivacy(options: SetPrivacyOptions): Promise<PrivacySettings> {
+    validateSettingsPatch(options, "privacy");
+    const patch = { ...options };
+    return this.serializeSettings(async () => {
+      const current = await this.getPrivacy();
+      const body = { ...current };
+      for (const key of PRIVACY_FIELDS) {
+        const value = patch[key];
+        if (value !== undefined) body[key] = value;
+      }
+      const res = await this.transport.request<unknown>({ method: "POST", path: "/me/privacy", body });
+      return parsePrivacySettings(isRecord(res.data) ? res.data.profilePrivacy : null, "POST /me/privacy");
+    });
+  }
+
+  /** Read chat preferences from GET /state (chatActivity). */
+  async getChatPreferences(): Promise<ChatPreferences> {
+    const state = await this.ensureState({ forceRefresh: true });
+    return parseChatPreferences(state.chatActivity, "GET /state");
+  }
+
+  /** POST /me/chat — merge changes into current chat preferences and send both fields. */
+  async setChatPreferences(options: SetChatPreferencesOptions): Promise<ChatPreferences> {
+    validateSettingsPatch(options, "chat");
+    const patch = { ...options };
+    return this.serializeSettings(async () => {
+      const body = await this.getChatPreferences();
+      if (patch.typing !== undefined) body.typing = patch.typing;
+      if (patch.receipts !== undefined) body.receipts = patch.receipts;
+      const res = await this.transport.request<unknown>({ method: "POST", path: "/me/chat", body });
+      return parseChatPreferences(isRecord(res.data) ? res.data.chatActivity : null, "POST /me/chat");
+    });
+  }
+
+  /** Read whether blasts are muted from GET /state (blast.muted). */
+  async getBlastsMuted(): Promise<boolean> {
+    const state = await this.ensureState({ forceRefresh: true });
+    if (typeof state.blast?.muted !== "boolean") {
+      throw new Error("GET /state returned missing or invalid blast settings.");
+    }
+    return state.blast.muted;
+  }
+
+  /** POST /me/blasts — mute or unmute blasts. Returns the resulting muted value. */
+  async setBlastsMuted(muted: boolean): Promise<boolean> {
+    if (typeof muted !== "boolean") {
+      throw new Error("setBlastsMuted requires muted to be a boolean.");
+    }
+    return this.serializeSettings(async () => {
+      const res = await this.transport.request<unknown>({ method: "POST", path: "/me/blasts", body: { muted } });
+      if (!isRecord(res.data) || typeof res.data.muted !== "boolean") {
+        throw new Error("POST /me/blasts returned an invalid payload.");
+      }
+      return res.data.muted;
+    });
   }
 
   /** List active stories via GET /state (no standalone GET /stories endpoint exists). */

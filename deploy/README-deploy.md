@@ -38,7 +38,7 @@ APOLLO_MCP_PATH=/mcp
 # Optional: set a strong random bearer token to require Authorization: Bearer <token> on /mcp
 # Generate with: openssl rand -hex 32
 APOLLO_MCP_AUTH_TOKEN=<REPLACE_OR_REMOVE_FOR_TAILNET_ONLY>
-# Optional: uncomment to expose only the 11 read-only tools
+# Optional: uncomment to expose only the 12 read-only tools
 # APOLLO_READ_ONLY=1
 EOF
 chmod 600 /home/venus/.config/apollo-mcp/env

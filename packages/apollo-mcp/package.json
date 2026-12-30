@@ -1,6 +1,6 @@
 {
   "name": "@blahajcoding/apollo-mcp",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Unofficial Model Context Protocol server for Apollo Social, built on @blahajcoding/apollo-client. Not affiliated with Apollo Social.",
   "license": "MIT",
   "author": "Juniper",

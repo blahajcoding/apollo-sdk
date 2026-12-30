@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import { lookupAppleMusicSong, type ApolloClient } from "@blahajcoding/apollo-client";
+import { lookupAppleMusicSong, PRIVACY_AUDIENCES, type ApolloClient } from "@blahajcoding/apollo-client";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
@@ -15,6 +15,7 @@ export const PHASE1_READ_ONLY_TOOL_NAMES = [
   "apollo_list_notifications",
   "apollo_list_notes",
   "apollo_get_story_media",
+  "apollo_get_privacy",
 ] as const;
 
 export const PHASE2_MUTATING_TOOL_NAMES = [
@@ -33,6 +34,9 @@ export const PHASE2_MUTATING_TOOL_NAMES = [
   "apollo_vote_note",
   "apollo_vote_poll",
   "apollo_delete_note",
+  "apollo_set_privacy",
+  "apollo_set_chat_preferences",
+  "apollo_set_blasts_muted",
 ] as const;
 
 export const PHASE3_EVENT_TOOL_NAMES = [
@@ -356,6 +360,25 @@ export function registerApolloReadTools(server: McpServer, client: ApolloClient)
           content: [{ type: "text" as const, text: err instanceof Error ? err.message : String(err) }],
         };
       }
+    },
+  );
+
+  server.tool(
+    "apollo_get_privacy",
+    "Read your Apollo Social profile privacy, chat preferences (typing indicators and read receipts), and blasts muted setting via GET /state.",
+    {},
+    readOnlyAnnotations,
+    async () => {
+      const result = await client.pollState({ ignoreCachedEtag: true });
+      if (result.kind !== "updated") {
+        throw new Error("GET /state did not return current privacy settings.");
+      }
+      const state = result.state;
+      return jsonResult({
+        profilePrivacy: state.profilePrivacy ?? null,
+        chatActivity: state.chatActivity ?? null,
+        blastsMuted: state.blast?.muted ?? null,
+      });
     },
   );
 }
@@ -705,6 +728,64 @@ export function registerApolloMutatingTools(server: McpServer, client: ApolloCli
           isError: true,
           content: [{ type: "text" as const, text: err instanceof Error ? err.message : String(err) }],
         };
+      }
+    },
+  );
+
+  server.tool(
+    "apollo_set_privacy",
+    "Change your Apollo Social profile privacy. Only the provided fields change; all other fields keep their current values.",
+    {
+      age: z.enum(PRIVACY_AUDIENCES).optional().describe("Who can see your age: everyone, friends, or nobody (only you)."),
+      bio: z.enum(PRIVACY_AUDIENCES).optional().describe("Who can read your bio: everyone, friends, or nobody (only you)."),
+      friendCount: z.enum(PRIVACY_AUDIENCES).optional().describe("Who can see your friend count: everyone, friends, or nobody (only you)."),
+      messages: z.enum(PRIVACY_AUDIENCES).optional().describe("Who can message you: everyone, friends, or nobody."),
+    },
+    { ...writeAnnotations, idempotentHint: true },
+    async ({ age, bio, friendCount, messages }) => {
+      try {
+        if (age === undefined && bio === undefined && friendCount === undefined && messages === undefined) {
+          throw new Error("Provide at least one privacy setting to change.");
+        }
+        return jsonResult({ profilePrivacy: await client.setPrivacy({ age, bio, friendCount, messages }) });
+      } catch (err) {
+        return { isError: true, content: [{ type: "text" as const, text: err instanceof Error ? err.message : String(err) }] };
+      }
+    },
+  );
+
+  server.tool(
+    "apollo_set_chat_preferences",
+    "Change your Apollo Social typing indicator and read receipt preferences. Omitted fields keep their current values.",
+    {
+      typing: z.boolean().optional().describe("Enable or disable typing indicators."),
+      receipts: z.boolean().optional().describe("Enable or disable read receipts."),
+    },
+    { ...writeAnnotations, idempotentHint: true },
+    async ({ typing, receipts }) => {
+      try {
+        if (typing === undefined && receipts === undefined) {
+          throw new Error("Provide at least one chat preference to change.");
+        }
+        return jsonResult({ chatActivity: await client.setChatPreferences({ typing, receipts }) });
+      } catch (err) {
+        return { isError: true, content: [{ type: "text" as const, text: err instanceof Error ? err.message : String(err) }] };
+      }
+    },
+  );
+
+  server.tool(
+    "apollo_set_blasts_muted",
+    "Mute or unmute Apollo Social blasts.",
+    {
+      muted: z.boolean().describe("true to mute blasts; false to unmute them."),
+    },
+    { ...writeAnnotations, idempotentHint: true },
+    async ({ muted }) => {
+      try {
+        return jsonResult({ blastsMuted: await client.setBlastsMuted(muted) });
+      } catch (err) {
+        return { isError: true, content: [{ type: "text" as const, text: err instanceof Error ? err.message : String(err) }] };
       }
     },
   );
