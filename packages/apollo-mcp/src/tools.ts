@@ -100,7 +100,7 @@ export function registerApolloReadTools(server: McpServer, client: ApolloClient)
 
   server.tool(
     "apollo_list_chats",
-    "List Apollo Social chat rooms/conversations with unread counts, members, and latest message previews (via GET /state with ETag caching).",
+    "List Apollo Social chat rooms/conversations with unread status, members, and latest message previews (via GET /state with ETag caching).",
     {
       forceRefresh: z
         .boolean()
@@ -275,7 +275,10 @@ export function registerApolloReadTools(server: McpServer, client: ApolloClient)
         .union([z.string(), z.number()])
         .optional()
         .describe("Cursor timestamp/id to paginate older notifications."),
-      skip: z.number().int().nonnegative().optional().describe("Offset cursor from previous response."),
+      skip: z
+        .union([z.number().int().nonnegative(), z.array(z.union([z.string(), z.number()]))])
+        .optional()
+        .describe("cursor.skip from the previous response, unchanged (a list or a number)."),
     },
     readOnlyAnnotations,
     async ({ newFirst, before, skip }) => {

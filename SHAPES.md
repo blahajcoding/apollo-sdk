@@ -316,3 +316,18 @@ All Phase 2 endpoints below were recovered from `decompiled_all.c` and verified 
 - `getStoryMedia()` looks up the story in `GET /state` and automatically selects the video endpoint when the story has a video. With `thumbnailOnly: true`, or when the story is not in the returned state, it uses `GET /stories/{storyId}`.
 - The SDK returns bytes, content type, and a file extension. Error responses are decoded as the usual `{ "error": "..." }`.
 - The MCP tool returns inline base64: `image` content for images and an embedded binary `resource` for videos, preceded by text metadata (`storyId`, `contentType`, `extension`, `size`).
+
+## Live response shapes (observed 2026-12-30)
+
+Seen in real `GET /state` and `POST /notifications/history` replies. They differ from the Swift field descriptors, which the first version of these types followed.
+
+- **Booleans are mixed.** `stories[].public`, `stories[].viewed`, `events[].invited`, `notifications[].seen` and `notifications[].opened` arrive as `0`/`1`. `rooms[].unread` and the feature flags arrive as `true`/`false`. Test for truthiness.
+- **`rooms[].unread` is a boolean**, not a count.
+- **`stories[].author` is a profile object** (`id`, `name`, `username`, `revision`, `canMessage`, optional `verified`, `age`, `lastSeen`). `collaborators` can also contain profile objects. `personId()` returns the id for either form.
+- **`stories[].embed`** is the original story inside a reshare: `id`, `expires`, `author` (profile), `image` (0/1), `video` (0/1), `text`.
+- **`events[].image` is a `0`/`1` flag.** The cover is at `GET /events/{eventId}/photo` (`200 image/jpeg`). `GET /events/{eventId}`, `/cover` and `/image` return 404.
+- **Chat photos** are at `GET /messages/{seq}/photo` (`200 image/jpeg`). `GET /messages/{seq}` and `/image` return 404. Both photo routes need the bearer token. The SDK has no helper for them yet.
+- **`notifications[].kind`** values seen: `rsvp`, `request`, `accepted`, `message`. There may be others. `id` is a number. `actor` is a user id, with the person's name and photo revision in `name` and `revision`; for some `rsvp` items all three are null.
+- **`cursor.skip` is a list**, not a number. It was empty on the first page, so the type of its items is unknown, and sending a non-empty one back has not been tested live.
+- **`chatActivity` is an object** (`typing`, `receipts`), not a boolean.
+- **New fields:** `verified` on profiles, `mutualCount` on discovery results, and the `/state` flags `accountVerified`, `chatPins`, `collaborationInvites`, `conversationSettings`, `messageEditing` and `storyReshares`.

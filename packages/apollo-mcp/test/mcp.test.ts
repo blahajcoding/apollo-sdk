@@ -540,3 +540,18 @@ describe("apollo-mcp bio", () => {
     assert.deepEqual(seen.map((call) => call.body), [{ bio: "Hello @alex" }, { bio: "" }]);
   });
 });
+
+describe("apollo_list_notifications cursor", () => {
+  it("accepts skip as the list the live server sends, or as a number", () => {
+    const schemas = new Map<string, Record<string, { safeParse(value: unknown): { success: boolean } }>>();
+    const fakeServer = {
+      tool(name: string, _description: string, schema: Record<string, { safeParse(value: unknown): { success: boolean } }>) {
+        schemas.set(name, schema);
+      },
+    };
+    registerApolloTools(fakeServer as never, {} as never);
+    const skip = schemas.get("apollo_list_notifications")!.skip!;
+    for (const value of [[], ["n-1"], [12], 3, undefined]) assert.equal(skip.safeParse(value).success, true, JSON.stringify(value));
+    for (const value of ["n-1", -1, [{}]]) assert.equal(skip.safeParse(value).success, false, JSON.stringify(value));
+  });
+});

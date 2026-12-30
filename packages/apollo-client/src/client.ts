@@ -22,6 +22,7 @@ import type {
   NoteVote,
   SetNoteResponse,
   VoteNoteResponse,
+  NotificationSkip,
   NotificationsHistoryResponse,
   OkResponse,
   PollStateResult,
@@ -65,7 +66,7 @@ export interface GetRoomHistoryOptions {
 export interface ListNotificationsOptions {
   newFirst?: boolean;
   before?: string | number;
-  skip?: number;
+  skip?: NotificationSkip;
 }
 
 export interface DiscoverUsersOptions {
