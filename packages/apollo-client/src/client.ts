@@ -4,6 +4,7 @@ import * as groups from "./groups.js";
 import * as conversations from "./conversations.js";
 import * as messages from "./messages.js";
 import * as voice from "./voice.js";
+import * as video from "./video.js";
 import type {
   ChatMuteResponse,
   ChatMuteUntil,
@@ -419,6 +420,20 @@ export class ApolloClient {
     return voice.getVoiceMessageDuration(this.transport, messageSeq, roomId);
   }
 
+  /** GET /messages/{seq}/video — download a chat video. */
+  async getVideoMessage(messageSeq: number | string): Promise<video.VideoMessage> {
+    return video.getVideoMessage(this.transport, messageSeq);
+  }
+
+  /** POST /rooms/{roomId}/video — send a finalized H.264 MP4 with a JPEG preview. */
+  async sendVideoMessage(
+    roomId: string,
+    movie: Uint8Array | string,
+    options: video.SendVideoMessageOptions,
+  ): Promise<video.SendVideoMessageResponse> {
+    return video.sendVideoMessage(this.transport, roomId, movie, options);
+  }
+
   /** POST /rooms/{roomId} — send an MP4/M4A voice message. */
   async sendVoiceMessage(
     roomId: string,
@@ -637,12 +652,15 @@ export class ApolloClient {
   }
 
   /**
-   * POST /stories — publish a photo and/or text story.
+   * POST /stories — publish a photo, text, or video story.
    * Verified live: accepts base64 JPEG under `photo`, `text` (sent as an empty string when omitted), `public` boolean, and `clientID`.
    */
   async createStory(options: CreateStoryOptions): Promise<CreateStoryResponse> {
-    if (!options.photo && !options.text && !options.poll) {
-      throw new Error("createStory requires at least one of photo (base64 JPEG), text, or poll.");
+    if (!options.photo && !options.text && !options.poll && !options.video) {
+      throw new Error("createStory requires at least one of photo (base64 JPEG), text, poll, or video.");
+    }
+    if (options.video !== undefined && !options.photo) {
+      throw new Error("createStory video requires photo, the JPEG preview.");
     }
     if (options.songLink !== undefined && options.musicId !== undefined) {
       throw new Error("createStory cannot specify both songLink and musicId.");
@@ -652,6 +670,15 @@ export class ApolloClient {
       clientID: options.clientID ?? crypto.randomUUID(),
     };
     if (options.photo !== undefined) body.photo = options.photo;
+    if (options.video !== undefined) {
+      const movie = video.validateVideoFile(options.video, {
+        maxBytes: video.MAX_STORY_VIDEO_BYTES,
+        maxSeconds: video.MAX_STORY_VIDEO_DURATION_SECONDS,
+        label: "Story video",
+      });
+      video.validateVideoPreview(options.photo!);
+      body.video = movie.toString("base64");
+    }
     // Required even without words: when it is missing the server answers 400 "Check text.".
     body.text = options.text ?? "";
     if (options.overlayText !== undefined) body.overlayText = options.overlayText;

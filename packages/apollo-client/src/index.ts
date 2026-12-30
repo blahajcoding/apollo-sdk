@@ -68,3 +68,15 @@ export {
   validateVoiceAudio,
 } from "./voice.js";
 export type { VoiceMessage, SendVoiceMessageOptions, SendVoiceMessageResponse } from "./voice.js";
+
+export {
+  MAX_CHAT_VIDEO_BYTES,
+  MAX_CHAT_VIDEO_DURATION_SECONDS,
+  MAX_STORY_VIDEO_BYTES,
+  MAX_STORY_VIDEO_DURATION_SECONDS,
+  isFinalizedH264Mp4,
+  isJpeg,
+  validateVideoFile,
+  validateVideoPreview,
+} from "./video.js";
+export type { VideoMessage, SendVideoMessageOptions, SendVideoMessageResponse } from "./video.js";

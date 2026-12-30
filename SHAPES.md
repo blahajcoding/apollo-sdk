@@ -685,3 +685,88 @@ Equivalent ffmpeg command:
 ```sh
 ffmpeg -i input.wav -vn -c:a aac -profile:a aac_low -ac 1 -ar 24000 -b:a 48k -brand "M4A " -movflags +faststart -f ipod voice.m4a
 ```
+
+## Chat videos and video stories
+
+### `POST /rooms/{roomId}/video` (`sendVideoMessage`, `apollo_send_video_message`)
+
+The chat send route is `POST /rooms/{roomId}` plus the suffix `/video`. The body is JSON, not multipart and not a raw file:
+
+```json
+{
+  "video": "<base64 finalized H.264 MP4>",
+  "photo": "<base64 JPEG preview>",
+  "text": "",
+  "clientID": "<uuid>",
+  "autoRead": false,
+  "requestReceipts": true
+}
+```
+
+- `video` is the base64 of the prepared movie. The iOS app reads `StoryMovieFile` and base64-encodes it (`FUN_1002153b0`).
+- `photo` is the JPEG preview. The server requires both. On the bogus room `00000000-0000-4000-8000-000000000000`, a body without them returns HTTP 400 `{"error":"Include a video and its preview."}`. An invalid preview returns HTTP 400 `{"error":"Choose a valid JPEG photo."}`. The same video and preview on `POST /rooms/{roomId}` (no `/video`) still returns `Include a video and its preview.`
+- The app prepares chat video with `AVAssetExportSession` presets `1280x720`, `960x540`, `640x480`, then `LowQuality`, output type `AVFileTypeMPEG4`. The server rejects anything that is not a finalized H.264 MP4: HEVC and fragmented MP4 both return HTTP 400 `{"error":"Choose a finalized H.264 MP4 video."}`.
+- Duration: HTTP 400 `{"error":"Send a video up to 60 seconds."}` for a 61-second clip. The app string is "Trim the video to a minute or less before sending."
+- Size: the app rejects a prepared file of 8,000,001 bytes or more. The server returns HTTP 413 `{"error":"Send a video up to 8 MB."}` for an 8,991,987-byte file. A 7,613,212-byte file passed validation and then failed only because the room does not exist (HTTP 403 `{"error":"This conversation is unavailable."}`).
+- `text` is accepted as a caption. A caption on the bogus room reached the missing-conversation error rather than a validation error.
+- View-once is not supported for chat video. `snap` is a separate base64 attachment (view-once photo). Sending `snap` with a video returns HTTP 400 `{"error":"Choose one attachment per message."}`. `viewOnce: true` was not rejected by validation on the bogus room, but no send key named `viewOnce` was found, so the SDK rejects `viewOnce: true` instead of sending it.
+- No separate thumbnail field name is used. The preview is `photo`.
+- Verified live: nib sent one 3-second H.264/AAC clip to the nib↔juni DM. Response `{ "ok": true, "seq": 3197 }`. History showed `videoDuration: 3`, `text: "[test] video from nib"`, and `image: true`. `GET /messages/3197/video` returned `video/mp4`, byte-identical to the upload, duration 3 seconds.
+
+### `GET /messages/{seq}/video` (`getVideoMessage`, `apollo_get_video_message`)
+
+Returns the chat video as `video/mp4`. The HTTP helper uses a 90 second timeout for paths ending in `/video`. `GET /messages/0/video` returns HTTP 404 `{"error":"Video unavailable."}`. History messages include `videoDuration`.
+
+### Video stories (`createStory` with `video`)
+
+`createStory` previously sent photo and text only. The story body builder writes `photo` and, when present, `video`, both base64, into the JSON upload (`FUN_100637b14`). Publishing uses `POST /stories`, or `POST /publish/stories` for the background upload. Both expect JSON.
+
+```json
+{
+  "video": "<base64 finalized H.264 MP4>",
+  "photo": "<base64 JPEG preview>",
+  "text": "",
+  "public": false,
+  "clientID": "<uuid>"
+}
+```
+
+Error-path checks used `POST /publish/stories` with a non-UUID `clientID`, which the server rejects with HTTP 400 `{"error":"Invalid story ID."}` before creating a story, and with an empty `clientID`, which returns `{"error":"Use a new post identifier."}`:
+
+- Video without a preview: `{"error":"Choose a JPEG preview for your video."}`.
+- Invalid video bytes: `{"error":"Choose a valid video."}`.
+- HEVC or fragmented MP4: `{"error":"Choose a finalized H.264 MP4 video."}`.
+- 61-second video: `{"error":"Stories can have up to 10 seconds of video."}`.
+- A 6,278,688-byte video: HTTP 413 `{"error":"Choose a video up to 5 MB."}`.
+- Video plus JPEG preview and an invalid `clientID`: `{"error":"Invalid story ID."}`, so the media itself was accepted.
+
+`public: false` is friends-only, not author-only. No video story was published live, so a successful video story upload is unverified.
+
+### Android encoding
+
+Export a finalized MP4 with the H.264 video encoder and AAC audio, and put the `moov` atom before `mdat` (not a fragmented MP4). Generate a JPEG frame for `photo`.
+
+```kotlin
+// MediaCodec / MediaMuxer, or Media3 Transformer:
+// video: video/avc (H.264), yuv420p, at most 1280x720
+// audio: audio/mp4a-latm (AAC)
+// container: MPEG-4, not fragmented
+val preview = MediaMetadataRetriever().run {
+    setDataSource(videoFile.absolutePath)
+    val frame = getFrameAtTime(0)
+    release()
+    frame
+}
+preview!!.compress(Bitmap.CompressFormat.JPEG, 80, previewOut)
+val videoB64 = Base64.encodeToString(videoFile.readBytes(), Base64.NO_WRAP)
+val photoB64 = Base64.encodeToString(previewOut.readBytes(), Base64.NO_WRAP)
+```
+
+ffmpeg equivalent:
+
+```sh
+ffmpeg -i input.mov -t 60 -vf "scale=1280:720:force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p" -c:v libx264 -profile:v high -pix_fmt yuv420p -c:a aac -movflags +faststart -f mp4 video.mp4
+ffmpeg -i video.mp4 -frames:v 1 -q:v 4 preview.jpg
+```
+
+Chat limit: 60 seconds and 8,000,000 bytes. Story limit: 10 seconds and 5,000,000 bytes.

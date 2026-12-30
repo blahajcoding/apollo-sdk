@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import { readMp4Duration } from "@blahajcoding/apollo-client";
 import { prepareVoiceAudio, readVoiceInput, transcribeVoice } from "./audio.js";
+import { prepareVideo, readPreviewInput, readVideoInput } from "./video.js";
 import { lookupAppleMusicSong, PRIVACY_AUDIENCES, type ApolloClient } from "@blahajcoding/apollo-client";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -27,6 +28,7 @@ export const PHASE1_READ_ONLY_TOOL_NAMES = [
   "apollo_get_chat_activity",
   "apollo_get_story_detail",
   "apollo_get_voice_message",
+  "apollo_get_video_message",
 ] as const;
 
 export const PHASE2_MUTATING_TOOL_NAMES = [
@@ -73,6 +75,7 @@ export const PHASE2_MUTATING_TOOL_NAMES = [
   "apollo_set_typing",
   "apollo_mark_story_viewed",
   "apollo_send_voice_message",
+  "apollo_send_video_message",
 ] as const;
 
 export const PHASE3_EVENT_TOOL_NAMES = [
@@ -551,6 +554,39 @@ export function registerApolloReadTools(server: McpServer, client: ApolloClient)
       }
     },
   );
+  server.tool(
+    "apollo_get_video_message",
+    "Download an Apollo chat video (GET /messages/{seq}/video). Returns metadata and the MP4 inline as an embedded binary resource.",
+    {
+      messageSeq: z.union([z.number().int().positive(), z.string().regex(/^\d+$/)]).describe("Seq of the video message."),
+    },
+    readOnlyAnnotations,
+    async ({ messageSeq }) => {
+      try {
+        const media = await client.getVideoMessage(messageSeq);
+        const data = Buffer.from(media.data);
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({ messageSeq: Number(messageSeq), contentType: media.contentType, size: data.length }, null, 2),
+            },
+            {
+              type: "resource" as const,
+              resource: {
+                uri: "apollo://messages/" + messageSeq + "/video.mp4",
+                mimeType: media.contentType,
+                blob: data.toString("base64"),
+              },
+            },
+          ],
+        };
+      } catch (err) {
+        return { isError: true, content: [{ type: "text" as const, text: err instanceof Error ? err.message : String(err) }] };
+      }
+    },
+  );
+
 }
 
 /**
@@ -643,10 +679,12 @@ export function registerApolloMutatingTools(server: McpServer, client: ApolloCli
 
   server.tool(
     "apollo_create_story",
-    "Publish a photo and/or text story on Apollo Social (POST /stories), optionally with an interactive poll and/or an Apple Music song mention.",
+    "Publish a photo, text, or video story on Apollo Social (POST /stories), optionally with an interactive poll and/or an Apple Music song mention. A video story sends base64 finalized H.264 MP4 in video and a JPEG preview in photo, and is limited to 10 seconds and 5,000,000 bytes.",
     {
       photoPath: z.string().min(1).optional().describe("Local path to a JPEG image to upload as base64 photo."),
-      photoBase64: z.string().min(1).optional().describe("Raw base64-encoded JPEG image (alternative to photoPath)."),
+      photoBase64: z.string().min(1).optional().describe("Raw base64-encoded JPEG image (alternative to photoPath). For a video story this is the JPEG preview."),
+      videoBase64: z.string().min(1).optional().describe("Optional base64 story video. Requires a JPEG preview in photoBase64 or photoPath, unless ffmpeg can generate one."),
+      videoPath: z.string().min(1).optional().describe("Optional path to a story video on the MCP server machine."),
       text: z.string().optional().describe("Story caption or text-only story content."),
       isPublic: z.boolean().optional().describe("True for a public story; false (default) for friends-only."),
       clientID: z.string().min(1).optional().describe("Optional client idempotency UUID."),
@@ -677,11 +715,23 @@ export function registerApolloMutatingTools(server: McpServer, client: ApolloCli
         .describe("If true and songLink is provided, also look up trackName/artistName via https://itunes.apple.com/lookup and include it in the tool response."),
     },
     writeAnnotations,
-    async ({ photoPath, photoBase64, text, isPublic, clientID, overlayText, notifyTags, poll, songLink, verifySong }) => {
-      const photo = photoPath ? await readFileAsBase64(photoPath) : photoBase64;
+    async ({ photoPath, photoBase64, videoBase64, videoPath, text, isPublic, clientID, overlayText, notifyTags, poll, songLink, verifySong }) => {
+      let photo = photoPath ? await readFileAsBase64(photoPath) : photoBase64;
+      let video: Buffer | undefined;
+      if (videoBase64 !== undefined || videoPath !== undefined) {
+        const input = await readVideoInput({
+          ...(videoBase64 !== undefined ? { videoBase64 } : {}),
+          ...(videoPath !== undefined ? { videoPath } : {}),
+        });
+        const previewInput = photo ? Buffer.from(photo, "base64") : undefined;
+        const prepared = await prepareVideo(input, "story", previewInput);
+        video = prepared.video;
+        photo = prepared.preview.toString("base64");
+      }
       const resolvedSong = songLink && verifySong ? await lookupAppleMusicSong(songLink) : undefined;
       const created = await client.createStory({
         photo,
+        ...(video !== undefined ? { video } : {}),
         text,
         isPublic,
         clientID,
@@ -1248,6 +1298,41 @@ export function registerApolloMutatingTools(server: McpServer, client: ApolloCli
         const { audio, converted } = await prepareVoiceAudio(input);
         const result = await client.sendVoiceMessage(roomId, audio, clientID !== undefined ? { clientID } : {});
         return { roomId: roomId.toLowerCase(), converted, ...result };
+      }),
+  );
+
+  server.tool(
+    "apollo_send_video_message",
+    "Send a chat video (POST /rooms/{roomId}/video with base64 finalized H.264 MP4 in video and a base64 JPEG preview in photo). Provide videoBase64 or filePath. Chat videos are limited to 60 seconds and 8,000,000 bytes. With ffmpeg, other formats are converted to H.264/AAC MP4 and a JPEG preview is generated when none is supplied. View-once is not supported. Returns { ok, seq }.",
+    {
+      roomId: z.string().min(1).describe("Chat room UUID from apollo_list_chats."),
+      videoBase64: z.string().min(1).optional().describe("Base64-encoded video, or another video format if ffmpeg is available."),
+      filePath: z.string().min(1).optional().describe("Path to a video file on the MCP server machine, as an alternative to videoBase64."),
+      previewBase64: z.string().min(1).optional().describe("Optional base64 JPEG preview. Generated from the first frame with ffmpeg when omitted."),
+      previewPath: z.string().min(1).optional().describe("Optional path to a preview image on the MCP server machine."),
+      text: z.string().optional().describe("Optional caption."),
+      clientID: z.string().min(1).optional().describe("Optional idempotency UUID. Auto-generated if omitted."),
+      viewOnce: z.boolean().optional().describe("Not supported for chat video. Passing true is rejected."),
+    },
+    writeAnnotations,
+    async ({ roomId, videoBase64, filePath, previewBase64, previewPath, text, clientID, viewOnce }) =>
+      storyToolResult(async () => {
+        if (viewOnce) throw new Error("View-once is not supported for chat videos.");
+        const input = await readVideoInput({
+          ...(videoBase64 !== undefined ? { videoBase64 } : {}),
+          ...(filePath !== undefined ? { filePath } : {}),
+        });
+        const previewInput = await readPreviewInput({
+          ...(previewBase64 !== undefined ? { previewBase64 } : {}),
+          ...(previewPath !== undefined ? { previewPath } : {}),
+        });
+        const prepared = await prepareVideo(input, "chat", previewInput);
+        const result = await client.sendVideoMessage(roomId, prepared.video, {
+          preview: prepared.preview,
+          ...(text !== undefined ? { text } : {}),
+          ...(clientID !== undefined ? { clientID } : {}),
+        });
+        return { roomId: roomId.toLowerCase(), converted: prepared.converted, duration: prepared.duration ?? null, ...result };
       }),
   );
 

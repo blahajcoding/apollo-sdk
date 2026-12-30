@@ -401,6 +401,11 @@ export interface StoryPollInput {
 
 export interface CreateStoryOptions {
   photo?: string;
+  /**
+   * Base64 finalized H.264 MP4 story video, or the bytes. Requires `photo`, which is the JPEG preview.
+   * At most 10 seconds and 5,000,000 bytes.
+   */
+  video?: string | Uint8Array;
   /** Words of the story. The server requires this field, so it is sent as an empty string when omitted. */
   text?: string;
   isPublic?: boolean;
