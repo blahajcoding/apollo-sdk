@@ -22,6 +22,8 @@ export const PHASE1_READ_ONLY_TOOL_NAMES = [
   "apollo_get_group_invite_link",
   "apollo_get_group_photo",
   "apollo_list_blocked_users",
+  "apollo_get_chat_activity",
+  "apollo_get_story_detail",
 ] as const;
 
 export const PHASE2_MUTATING_TOOL_NAMES = [
@@ -63,6 +65,10 @@ export const PHASE2_MUTATING_TOOL_NAMES = [
   "apollo_clear_chat",
   "apollo_block_user",
   "apollo_unblock_user",
+  "apollo_reply_to_story",
+  "apollo_edit_message",
+  "apollo_set_typing",
+  "apollo_mark_story_viewed",
 ] as const;
 
 export const PHASE3_EVENT_TOOL_NAMES = [
@@ -469,6 +475,25 @@ export function registerApolloReadTools(server: McpServer, client: ApolloClient)
     {},
     readOnlyAnnotations,
     async () => storyToolResult(async () => ({ blocked: await client.listBlockedUsers() })),
+  );
+
+  server.tool(
+    "apollo_get_chat_activity",
+    "Read live activity for an Apollo chat (GET /rooms/{roomId}/activity): latest seq, who is typing, revision, pulse, and per-user delivery statuses.",
+    { roomId: z.string().min(1).describe("Chat room UUID from apollo_list_chats.") },
+    readOnlyAnnotations,
+    async ({ roomId }) => storyToolResult(() => client.getChatActivity(roomId)),
+  );
+
+  server.tool(
+    "apollo_get_story_detail",
+    "Read an Apollo story's metadata (POST /stories/{storyId}/detail). Works for text stories, where GET /stories/{storyId} returns 404 'Image unavailable.'. Pass message (the chat message seq) when opening a story card from a chat.",
+    {
+      storyId: z.string().min(1).describe("Story UUID, for example message.storyCard.id."),
+      message: z.number().int().positive().optional().describe("Optional seq of the chat message whose storyCard points at this story."),
+    },
+    readOnlyAnnotations,
+    async ({ storyId, message }) => storyToolResult(() => client.getStoryDetail(storyId, message === undefined ? {} : { message })),
   );
 }
 
@@ -1085,6 +1110,59 @@ export function registerApolloMutatingTools(server: McpServer, client: ApolloCli
   );
 
   server.tool(
+    "apollo_reply_to_story",
+    "Reply to an Apollo story (POST /rooms/{roomId}/story { text, clientID, storyReply, requestReceipts: true, autoRead: false }). The reply is delivered as a chat message in roomId whose storyCard is { kind: 'reply', id: storyId }. roomId must be the chat with the story's author. Returns { ok, seq }.",
+    {
+      roomId: z.string().min(1).describe("Chat room UUID with the story author, from apollo_list_chats."),
+      storyId: z.string().min(1).describe("Story UUID being replied to."),
+      text: z.string().min(1).describe("Reply text."),
+      clientID: z.string().min(1).optional().describe("Optional client idempotency UUID."),
+    },
+    writeAnnotations,
+    async ({ roomId, storyId, text, clientID }) =>
+      storyToolResult(() => client.replyToStory(roomId, storyId, { text, ...(clientID ? { clientID } : {}) })),
+  );
+
+  server.tool(
+    "apollo_edit_message",
+    "Edit the text of a message you sent (POST /messages/{seq}/edit { text }). Returns the server response.",
+    {
+      messageSeq: z.union([z.number().int().positive(), z.string().regex(/^\d+$/)]).describe("Seq of your message to edit."),
+      text: z.string().min(1).describe("New message text."),
+    },
+    writeAnnotations,
+    async ({ messageSeq, text }) => storyToolResult(async () => ({ messageSeq, ...(await client.editMessage(messageSeq, text)) })),
+  );
+
+  server.tool(
+    "apollo_set_typing",
+    "Show or hide your typing indicator in an Apollo chat (POST /rooms/{roomId}/typing { active, nonce, after? }). Returns { ok, nonce }; pass the same nonce when stopping.",
+    {
+      roomId: z.string().min(1).describe("Chat room UUID from apollo_list_chats."),
+      active: z.boolean().describe("true while typing, false when typing stops."),
+      nonce: z.string().min(1).optional().describe("Optional nonce. Generated when omitted."),
+      after: z.number().int().nonnegative().optional().describe("Optional latest seq seen in the chat. The iOS app sends it when starting to type."),
+    },
+    writeAnnotations,
+    async ({ roomId, active, nonce, after }) =>
+      storyToolResult(() =>
+        client.setTyping(roomId, {
+          active,
+          ...(nonce ? { nonce } : {}),
+          ...(after !== undefined ? { after } : {}),
+        }),
+      ),
+  );
+
+  server.tool(
+    "apollo_mark_story_viewed",
+    "Mark an Apollo story as viewed (POST /stories/{storyId}/view {}). Returns { ok, viewCount }.",
+    { storyId: z.string().min(1).describe("Story UUID.") },
+    writeAnnotations,
+    async ({ storyId }) => storyToolResult(() => client.markStoryViewed(storyId)),
+  );
+
+  server.tool(
     "apollo_create_event",
     "Create an Apollo Social event/meetup via POST /events. Defaults to 'friends' visibility. Returns { ok: true, id }.",
     {
@@ -1150,6 +1228,8 @@ export function registerApolloMutatingTools(server: McpServer, client: ApolloCli
       return jsonResult({ eventId, action: "cancel", ...result });
     },
   );
+
+
 }
 
 /**

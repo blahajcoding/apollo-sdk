@@ -45,3 +45,14 @@ export type {
   MarkChatUnreadResult,
   MarkChatReadOptions,
 } from "./conversations.js";
+
+export type {
+  SendResult,
+  ReplyToStoryOptions,
+  SetTypingOptions,
+  SetTypingResult,
+  ChatActivity,
+  StoryDetailOptions,
+  StoryDetailResponse,
+  StoryViewResponse,
+} from "./messages.js";

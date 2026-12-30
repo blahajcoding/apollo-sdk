@@ -6,7 +6,7 @@ import { createApolloHttpServer } from "../src/http-server.js";
 import { PHASE1_READ_ONLY_TOOL_NAMES, PHASE3_EVENT_TOOL_NAMES, registerApolloReadTools } from "../src/tools.js";
 
 describe("apollo-mcp Phase 1 read-only server", () => {
-  it("registers exactly the 18 read-only tools and zero mutating tools", () => {
+  it("registers exactly the 20 read-only tools and zero mutating tools", () => {
     const registered: string[] = [];
     const fakeServer = {
       tool(name: string) {
@@ -18,7 +18,7 @@ describe("apollo-mcp Phase 1 read-only server", () => {
     registerApolloReadTools(fakeServer, client);
 
     assert.deepEqual(registered, [...PHASE1_READ_ONLY_TOOL_NAMES]);
-    assert.equal(registered.length, 18);
+    assert.equal(registered.length, 20);
     const forbiddenTools: readonly string[] = ["apollo_set_privacy", "apollo_set_chat_preferences", "apollo_set_blasts_muted", "apollo_set_note", "apollo_delete_note", "apollo_vote_note", "apollo_vote_poll", "apollo_send_message", "apollo_react_message", "apollo_unsend_message"];
     for (const forbidden of forbiddenTools) {
       assert.ok(!new Set<string>(registered).has(forbidden));
@@ -111,7 +111,7 @@ import path from "node:path";
 import { ALL_TOOL_NAMES, PHASE2_MUTATING_TOOL_NAMES, registerApolloTools } from "../src/tools.js";
 
 describe("apollo-mcp Phase 2 full server (read + mutating)", () => {
-  it("registers all 59 tools (18 read-only + 38 Phase 2 + 3 Phase 3 event tools)", () => {
+  it("registers all 65 tools (20 read-only + 42 Phase 2 + 3 Phase 3 event tools)", () => {
     const registered: string[] = [];
     const fakeServer = {
       tool(name: string) {
@@ -123,8 +123,8 @@ describe("apollo-mcp Phase 2 full server (read + mutating)", () => {
     registerApolloTools(fakeServer, client);
 
     assert.deepEqual(registered, [...ALL_TOOL_NAMES]);
-    assert.equal(PHASE2_MUTATING_TOOL_NAMES.length, 38);
-    assert.equal(registered.length, 59);
+    assert.equal(PHASE2_MUTATING_TOOL_NAMES.length, 42);
+    assert.equal(registered.length, 65);
   });
 
   it("executes all 10 Phase 2 mutating tool handlers against mocked fetch", async () => {
@@ -405,7 +405,7 @@ describe("apollo-mcp Streamable HTTP transport (offline mocked ApolloClient)", (
       assert.equal(listRes.status, 200);
       const listJson = await parseRpc(listRes);
       const toolsArr = (listJson.result as { tools: Array<{ name: string }> }).tools;
-      assert.equal(toolsArr.length, 18);
+      assert.equal(toolsArr.length, 20);
 
       const callRes = await fetch(`${base}/mcp`, {
         method: "POST",

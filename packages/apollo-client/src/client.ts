@@ -2,6 +2,7 @@ import { parseAppleMusicSongLink } from "./song-links.js";
 import crypto from "node:crypto";
 import * as groups from "./groups.js";
 import * as conversations from "./conversations.js";
+import * as messages from "./messages.js";
 import type {
   ChatMuteResponse,
   ChatMuteUntil,
@@ -11,6 +12,16 @@ import type {
   MarkChatUnreadOptions,
   MarkChatUnreadResult,
 } from "./conversations.js";
+import type {
+  ChatActivity,
+  ReplyToStoryOptions,
+  SendResult,
+  SetTypingOptions,
+  SetTypingResult,
+  StoryDetailOptions,
+  StoryDetailResponse,
+  StoryViewResponse,
+} from "./messages.js";
 import type {
   GroupAccessMode,
   GroupInviteLink,
@@ -361,6 +372,38 @@ export class ApolloClient {
       throw new Error(`POST /messages/${id}/reaction returned an invalid payload.`);
     }
     return res.data;
+  }
+
+  /**
+   * POST /rooms/{roomId}/story — reply to a story. The chat message gets storyCard { kind: "reply", id: storyId }.
+   */
+  async replyToStory(roomId: string, storyId: string, options: ReplyToStoryOptions): Promise<SendResult> {
+    return messages.replyToStory(this.transport, roomId, storyId, options);
+  }
+
+  /** POST /messages/{seq}/edit { text } — edit the text of a message you sent. */
+  async editMessage(messageSeq: number | string, text: string): Promise<Record<string, unknown>> {
+    return messages.editMessage(this.transport, messageSeq, text);
+  }
+
+  /** POST /rooms/{roomId}/typing — show (active true) or hide (active false) the typing indicator. */
+  async setTyping(roomId: string, options: SetTypingOptions): Promise<SetTypingResult> {
+    return messages.setTyping(this.transport, roomId, options);
+  }
+
+  /** GET /rooms/{roomId}/activity — latest seq, typing users, and delivery statuses. */
+  async getChatActivity(roomId: string): Promise<ChatActivity> {
+    return messages.getChatActivity(this.transport, roomId);
+  }
+
+  /** POST /stories/{storyId}/detail — story metadata; pass the chat message seq when opening a story card. */
+  async getStoryDetail(storyId: string, options: StoryDetailOptions = {}): Promise<StoryDetailResponse> {
+    return messages.getStoryDetail(this.transport, storyId, options);
+  }
+
+  /** POST /stories/{storyId}/view — mark a story as viewed. */
+  async markStoryViewed(storyId: string): Promise<StoryViewResponse> {
+    return messages.markStoryViewed(this.transport, storyId);
   }
 
   /** POST /messages/{seq}/unsend — unsend/delete a message you sent. */

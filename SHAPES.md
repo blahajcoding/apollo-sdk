@@ -592,3 +592,51 @@ Room fields in `GET /state`:
 - The app says blocking "removes the friendship and hides shared chats and stories. You can unblock in Settings."
 
 No archive or hide-conversation route was found: `POST /rooms/{roomId}/archive` and `POST /rooms/{roomId}/hide` return 404 `{ "error": "Not found." }`.
+
+## Story replies, message editing, typing, and story detail (added 2026-12-30)
+
+Source: a mitmproxy capture of the iOS app (Apollo/53) supplied by Venus, plus live checks from nib. Authorization and cookie headers in the capture were redacted and are not recorded here.
+
+The capture contains 26 requests and 7 distinct endpoints:
+
+| Count | Method | Path | Status | Request | Response |
+|---|---|---|---|---|---|
+| 4 | GET | `/state` | 200 | none. Headers include `X-Huddle-Room`, `x-apollo-story-window: 1`, `x-huddle-timeline: 1` | state object |
+| 13 | GET | `/rooms/{roomId}/activity` | 200 | none | `{ latest, typing, revision, pulse, seq, statuses }` |
+| 2 | POST | `/rooms/{roomId}/story` | 200 | `{ text, clientID, storyReply, requestReceipts: true, autoRead: false }` | `{ ok: true, seq }` |
+| 3 | POST | `/rooms/{roomId}/typing` | 200 | `{ active, nonce, after? }` | `{ ok: true }` |
+| 1 | POST | `/stories/{storyId}/detail` | 200 | `{ message: <seq> }` | `{ story: { id, author, text, public, created, score, vote, viewed, image, video, viewCount, otherUpvotes, mentions } }` |
+| 1 | POST | `/stories/{storyId}/view` | 200 | `{}` | `{ ok: true, viewCount }` |
+| 2 | GET | `/stories/{storyId}` | 404 | none | `{ "error": "Image unavailable." }` (a text story) |
+
+`conversationSettings` is a `/state` feature flag. The captured rooms have no settings fields beyond those already covered by pin, mute, mark unread, read, clear, and block (`pinPriority`, `mutedUntil`, `reminder`, `unread`). No additional conversation-settings route appears in the capture.
+
+### 53. `POST /rooms/{roomId}/story` (`apollo_reply_to_story`) — verified live
+- **Body:** `{ "text": "...", "clientID": "<uuid>", "storyReply": "<story-id>", "requestReceipts": true, "autoRead": false }`.
+- **Response:** `{ "ok": true, "seq": <seq> }`.
+- The decompiled app builds the `/story` suffix and the `storyReply` key in two places (`0x100185388`, `0x100187b18`).
+- The resulting chat message has `storyCard: { "kind": "reply", "id": "<story-id>", "audience": "public", "expires": <unix> }`. The reply text is the message text, not a "Replying to your story:" prefix.
+- Live: nib replied to juni story `fb1b5dcf-1993-4371-8c26-82f33ee8ceee` in room `8f292cf6-05da-4d13-9ec4-931b2472253d`. Response `{ "ok": true, "seq": 3061 }`, and the message carried `storyCard.kind = "reply"`.
+- A nonexistent room returns 404 `{ "error": "Chat unavailable." }`. An empty body returns 400 `{ "error": "Choose a story and enter a reply." }`.
+- `POST /stories/{id}/response` is the collaboration accept/decline route, not a story reply.
+
+### 54. `POST /messages/{seq}/edit` (`apollo_edit_message`) — route found, body unverified
+- Not present in the capture, and not present in the decompiled 1.0.2 build 17. Found by probing with nonexistent message ids.
+- `POST /messages/0/edit` returns 404 `{ "error": "Message unavailable." }`, the same as the known `/messages/{seq}/reaction` and `/messages/{seq}/unsend` routes for a missing message. `POST /messages/{uuid}/edit`, `/edited`, `/update`, `PATCH /messages/{seq}`, and `PUT /messages/{seq}` return 404 `{ "error": "Not found." }`.
+- The SDK sends `{ "text": "<new text>" }`.
+- Live: one edit of nib's own test message seq 3062 in the nib↔juni DM returned 400 `{ "error": "Check the edit request." }`. The message text stayed `[test] edit me`. The accepted body is unknown, so editing is unverified.
+
+### 55. `GET /rooms/{roomId}/activity` (`apollo_get_chat_activity`) — verified live
+- **Response:** `{ "latest": 3062, "typing": {}, "revision": 7, "pulse": 1, "seq": 3062, "statuses": { "<user-id>": 0 } }`.
+
+### 56. `POST /rooms/{roomId}/typing` (`apollo_set_typing`) — captured, not sent live by us
+- **Body:** `{ "active": true, "nonce": "<client nonce>", "after": <seq> }` to start, `{ "active": false, "nonce": "<same nonce>" }` to stop.
+- **Response:** `{ "ok": true }`.
+
+### 57. `POST /stories/{storyId}/detail` (`apollo_get_story_detail`) — verified live
+- **Body:** `{}` or `{ "message": <seq> }` when opened from a chat story card.
+- **Response:** `{ "story": { ... } }`. Works for text stories.
+
+### 58. `POST /stories/{storyId}/view` (`apollo_mark_story_viewed`) — captured, not sent live by us
+- **Body:** `{}`.
+- **Response:** `{ "ok": true, "viewCount": 30 }`.
