@@ -4,7 +4,7 @@ Unofficial TypeScript client SDK (`@blahajcoding/apollo-client`) and Model Conte
 
 > **Disclaimer:** This project is **unofficial** and was produced by reverse-engineering the Apollo Social iOS app. It is **not affiliated with, endorsed by, or supported by Apollo Social or its author**. The API is private and may change without notice.
 
-The MCP server supports both **stdio** and **Streamable HTTP** transports and exposes **69 tools** across reading, messaging, stories (including polls and Apple Music song mentions), notes, friends, events, profile, and bio.
+The MCP server supports both **stdio** and **Streamable HTTP** transports and exposes **89 tools** across reading, messaging, stories (including polls and Apple Music song mentions), notes, friends, events, profile, and bio.
 
 - API wire shapes: [SHAPES.md](./SHAPES.md)
 - Authentication (Google OAuth PKCE, session tokens, HTTP auth): [AUTH.md](./AUTH.md)
@@ -120,7 +120,7 @@ A group could not be created live with only @juni, because a group needs two oth
 
 ## MCP server
 
-69 tools:
+89 tools:
 
 | Area | Tools |
 |---|---|
@@ -135,7 +135,7 @@ A group could not be created live with only @juni, because a group needs two oth
 | Conversation controls | `apollo_pin_chat`, `apollo_unpin_chat`, `apollo_mute_chat`, `apollo_unmute_chat`, `apollo_mark_chat_unread`, `apollo_mark_chat_read`, `apollo_clear_chat`, `apollo_block_user`, `apollo_unblock_user` |
 | Events | `apollo_create_event`, `apollo_rsvp_event`, `apollo_cancel_event` |
 
-Pass `--read-only` or set `APOLLO_READ_ONLY=1` to expose only the 22 read-only tools.
+Pass `--read-only` or set `APOLLO_READ_ONLY=1` to expose only the 26 read-only tools.
 
 ### stdio (default)
 
@@ -164,7 +164,7 @@ node packages/apollo-mcp/dist/src/index.js --http
 | `APOLLO_MCP_PORT` | `8765` | Listen port |
 | `APOLLO_MCP_PATH` | `/mcp` | MCP endpoint path |
 | `APOLLO_MCP_AUTH_TOKEN` | unset | If set, `/mcp` requires `Authorization: Bearer <token>`. If unset, no inbound auth is enforced. |
-| `APOLLO_READ_ONLY` | unset | Set to `1` (or pass `--read-only`) for the 22 read-only tools |
+| `APOLLO_READ_ONLY` | unset | Set to `1` (or pass `--read-only`) for the 26 read-only tools |
 | `APOLLO_API_BASE_URL` | `https://friends-mobile-api.asherdipps.chatgpt.site` | Override the upstream API base URL |
 
 | `APOLLO_WHISPER_DIR` | `~/.local/share/apollo-voice` | Local faster-whisper installation for `apollo_get_voice_message` with `transcribe: true`: `venv/bin/python` and pre-downloaded models in `models/` |

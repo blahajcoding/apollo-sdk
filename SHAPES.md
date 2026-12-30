@@ -218,9 +218,33 @@ All Phase 2 endpoints below were recovered from `decompiled_all.c` and verified 
 - **Request body:** `{ "event": "<event-uuid>", "action": "cancel", "revision"?: 0 }`.
 - **Response:** `{ "ok": true }`.
 
-### 21. `POST /events` (Edit Event — *unverified live*)
-- **Status:** **Recovered from disassembly only** (`FUN_1003edfc4` at `1003ee4d4`–`1003ee69c`); not yet exposed as an MCP tool or tested live.
-- **Recovered body keys:** `{ "action": "edit", "event": "<event-uuid>", "revision"?: 0, "title", "location", "date", "visibility", "latitude"?, "longitude"?, "photo"?, "removePhoto"?: boolean, "invitees"? }`.
+### 21. `POST /events` (Edit Event — `editEvent` / `apollo_edit_event`)
+- **Status:** **Ported; server validation & 404 path verified live (success shape unverified live to avoid creating public/friends events).**
+- **Decompile source:** `FUN_1003edfc4` (`0x1003ee024`–`0x1003ee69c`) + `FUN_1003f15f8`.
+- **Client method / MCP tool:** `client.editEvent(options)` / `apollo_edit_event`.
+- **Request body:**
+  ```json
+  {
+    "action": "edit",
+    "event": "<event-uuid-lowercase>",
+    "revision": 0,
+    "title": "Updated title",
+    "location": "Updated location",
+    "date": 1800000000,
+    "visibility": "public",
+    "latitude": 51.5074,
+    "longitude": -0.1278,
+    "photo": "<base64-jpeg>",
+    "removePhoto": false,
+    "invitees": ["<friend-uuid>"],
+    "clientID": "<uuid>"
+  }
+  ```
+- **Observed live error responses (bogus-ID probes, 2026-12-30):**
+  - Missing `revision` → `400 {"error":"Reopen this event to edit it."}` (so `revision` is **required**, not optional).
+  - `visibility: "friends"` → `400 {"error":"Choose Public or Private."}` (edit only accepts `"public"` or `"private"`).
+  - Valid fields with nonexistent event UUID → `404 {"error":"Event unavailable."}`.
+- **Expected success response:** `{ "ok": true }` (unverified live).
 
 ### 22. `POST /stories` — Interactive Poll & Apple Music Song Link Extensions (Phase 4)
 - **Decompile sources:**
@@ -772,3 +796,85 @@ ffmpeg -i video.mp4 -frames:v 1 -q:v 4 preview.jpg
 Chat limit: 60 seconds and 8,000,000 bytes. Story limit: 10 seconds and 5,000,000 bytes.
 
 The MCP converter uses `libx264` when ffmpeg has it, and `libopenh264` otherwise. Both produce finalized H.264 MP4.
+
+---
+
+## Audit-ported features (added 2026-12-30)
+
+All routes below were recovered from the decompiled iOS binary (`Friends` v1.0.2 build 17) and verified against the live API using read-only calls, bogus-ID error-path probes (`00000000-0000-4000-8000-000000000000`, seq `0`), or safe DM tests in the `nib`↔`juni` DM (`8f292cf6-05da-4d13-9ec4-931b2472253d`).
+
+### Notifications (`setNotificationRead`, `markNotificationOpened`, `clearNotifications`)
+- **`POST /notifications/status`** (`apollo_set_notification_read`, `FUN_1002c27ec` / `FUN_1002d0fe8`):
+  - Request: `{ "id": <positive-int>, "read": <boolean> }`
+  - Error path verified live: `id: 0` → `400 {"error":"Check the notification."}`.
+  - Success shape: `{ "ok": true }` (unverified live).
+- **`POST /notifications/opened`** (`apollo_mark_notification_opened`, `0x1002c7bac`):
+  - Request: `{ "id": <positive-int> }`
+  - Error path verified live: `id: 0` → `400 {"error":"Check the notification."}`.
+  - Success shape: `{ "ok": true }` (unverified live).
+- **`POST /notifications/clear`** (`apollo_clear_notifications`, `FUN_1002cb8c4`):
+  - Request: `{ "through": <positive-int> }`
+  - Not probed live (account-level state change). Expected success: `{ "ok": true }`.
+
+### Story pin, audience, and voting (`pinStory`, `setStoryAudience`, `voteStory`)
+- **`POST /stories/{storyId}` — pin** (`apollo_pin_story`, `FUN_100367370`):
+  - Request: `{ "action": "pin", "pinned": <boolean> }` (max 12 pinned stories per profile).
+  - Error path verified live: bogus UUID → `404 {"error":"Story unavailable."}`.
+  - Success shape: `{ "ok": true }` (unverified live).
+- **`POST /stories/{storyId}` — audience** (`apollo_set_story_audience`, `FUN_1003684c0`):
+  - Request: `{ "action": "audience", "public": <boolean> }`
+  - Error path verified live: bogus UUID → `404 {"error":"Story unavailable."}`.
+  - Success shape: `{ "ok": true }` (unverified live).
+- **`POST /stories/{storyId}` — vote** (`apollo_vote_story`, `FUN_1005c717c`):
+  - Request: `{ "vote": -1 | 0 | 1 }` (`1` = upvote, `0` = clear, `-1` = downvote).
+  - Error path verified live: bogus UUID → `404 {"error":"Story unavailable."}`.
+  - Success shape: `{ "ok": true }` (unverified live).
+
+### Reports (`reportMessage`, `reportStory`, `reportProfile`, `reportEvent`)
+Valid `reason` values (`REPORT_REASONS`): `"Spam"`, `"Inappropriate content"`, `"Harassment"`, `"Other"`.
+- **`POST /messages/{seq}/report`** (`apollo_report_message`, `FUN_10017f914`): `{ "reason": "<reason>" }` — seq `0` → `404 {"error":"Message unavailable."}`.
+- **`POST /stories/{storyId}`** (`apollo_report_story`, `FUN_10017e164`): `{ "reason": "<reason>" }` — **note: no `/report` suffix and no `action` key** (`POST /stories/{id}/report` returns `404 {"error":"Not found."}`). Bogus UUID → `404 {"error":"Story unavailable."}`.
+- **`POST /profiles/{userId}/report`** (`apollo_report_profile`, `FUN_1001c1774`): `{ "reason": "<reason>" }` — bogus UUID → `404 {"error":"This item is no longer available."}`.
+- **`POST /events/{eventId}/report`** (`apollo_report_event`, `FUN_1001c1774`): `{ "reason": "<reason>" }` — bogus UUID → `404 {"error":"This item is no longer available."}`.
+- All report success shapes are `{ "ok": true }` (never sent live).
+
+### Chat photos, view-once photos (`snap`), `replyTo`, GIFs, and receipts
+- **`POST /rooms/{roomId}` corrections (verified live 2026-12-30):**
+  - `photo`: base64-encoded JPEG string. **Verified live** (`seq 3324`, server returns `image: true`).
+  - `snap`: **base64-encoded JPEG string** (NOT a boolean! Mutually exclusive with `photo` and `gifID`). Verified via bogus-room probe (`404 {"error":"Chat unavailable."}`).
+  - `replyTo`: **integer message `seq`** (wire key is `replyTo`, not `reply`). Verified via bogus-room probe (`404 {"error":"Chat unavailable."}`).
+  - `gifID`: Giphy ID or built-in Noto animated emoji ID (`"noto:<hex>"`, e.g. `"noto:1f525"`). **Verified live** (`seq 3326`, server echoes `"gifID": "noto:1f525"`).
+  - `mentions`: array of `{ "id": "<user-uuid>", "username": "<handle>" }`.
+- **`GET /messages/{seq}/photo`** (`getMessagePhoto` / `apollo_get_message_photo`):
+  - **Verified live** on `seq 3324` → `200 image/jpeg` (raw JPEG bytes, magic `ff d8 ff`). Seq `0` → `404 {"error":"Image unavailable."}`.
+- **`POST /messages/{seq}/open`** (`openViewOncePhoto` / `apollo_open_view_once_photo`, `FUN_10000ebac` / `FUN_100551bd8`):
+  - Sends `POST` with `Cache-Control: no-store` and no body; returns raw `image/jpeg` bytes on success (one-time view).
+  - Error path verified live: seq `0` → `404 {"error":"Photo unavailable."}`. Success shape unverified live.
+- **`POST /chat/delivery`** (`sendDeliveryReceipts` / `apollo_send_delivery_receipts`, `FUN_1001e76e4`):
+  - Request: `{ "messages": [<seq>, ...] }`
+  - Error path verified live: `[0]` → `400 {"error":"Check the message list."}`.
+- **`POST /rooms/{roomId}/viewed`** (`sendReadReceipts` / `apollo_send_read_receipts`, `FUN_1001f2d24`):
+  - Request: `{ "messages": [<seq>, ...] }`
+  - **Verified live** on `seq 3326` → `200 {"ok":true}`. `[0]` → `400 {"error":"Check the message list."}`.
+- **GIF search (`searchGifs` / `apollo_search_gifs`):**
+  - Built-in Noto animated emoji catalog (`https://fonts.gstatic.com/s/e/notoemoji/latest/<hex>/512.gif`, `gifID: "noto:<hex>"`) works offline with no API key.
+  - Giphy search (`https://api.giphy.com/v1/gifs/search` / `trending`) requires `GIPHY_API_KEY` via options or environment variable (no third-party API key is embedded in the repo).
+
+### Friends, Blasts, Music, Phone, and Account
+- **`POST /links` — unfriend** (`removeFriend` / `apollo_remove_friend`, `FUN_1003852a8`):
+  - Request: `{ "user": "<user-uuid>", "action": "remove" }`. Not probed live.
+- **`POST /blasts`** (`sendBlast` / `apollo_send_blast`, `FUN_10018a818`):
+  - Request: `{ "id": "<client-uuid>", "text": "<string>", "recipientIDs": ["<friend-uuid>", ...] }`.
+  - Error paths verified live: empty text → `400 {"error":"Check text."}`; empty `recipientIDs` → `409 {"error":"None of the selected friends can receive this Blast. Your weekly Blast is still available."}`.
+- **`POST /music`** (`browseMusic`, `getMusicPreview`, `fetchMusicClip` / `apollo_browse_music`):
+  - Request: `{ "action": "browse" | "play" | "fetch" | "start" | "close", "clipId"?: "<id>" }`.
+  - Verified live: returns `503 {"error":"Music is not available yet."}` while `/state` has `musicEnabled: false`.
+- **`GET /phone`** (`getPhoneStatus` / `apollo_get_phone_status`, `FUN_10048deb0`):
+  - **Verified live (read-only):** `200 {"available":false,"verified":false}`.
+- **Client-only sensitive/irreversible routes (NOT exposed in MCP):**
+  - `POST /phone/start` (`startPhoneVerification`) — `{ "number": "<e164>" }`
+  - `POST /phone/check` (`checkPhoneVerification`) — `{ "number": "<e164>", "code": "<otp>" }`
+  - `POST /phone/match` (`matchPhoneHashes`) — `{ "hashes": ["<sha256>", ...] }` (1–5,000 hashes)
+  - `POST /phone/remove` (`removePhoneNumber`) — `{}`
+  - `POST /logout` (`logout`) — `{}`
+  - `DELETE /me` (`deleteAccount`) — no body
