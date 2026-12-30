@@ -770,3 +770,5 @@ ffmpeg -i video.mp4 -frames:v 1 -q:v 4 preview.jpg
 ```
 
 Chat limit: 60 seconds and 8,000,000 bytes. Story limit: 10 seconds and 5,000,000 bytes.
+
+The MCP converter uses `libx264` when ffmpeg has it, and `libopenh264` otherwise. Both produce finalized H.264 MP4.

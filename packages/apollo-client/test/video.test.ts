@@ -7,22 +7,27 @@ import { describe, it } from "node:test";
 import { ApolloClient, isFinalizedH264Mp4 } from "../src/index.js";
 
 const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
+const encoderList = hasFfmpeg ? String(spawnSync("ffmpeg", ["-hide_banner", "-encoders"]).stdout) : "";
+const h264 = /\blibx264\b/.test(encoderList) ? "libx264" : /\blibopenh264\b/.test(encoderList) ? "libopenh264" : "";
+function hevcEncoder(): string { return /\blibx265\b/.test(encoderList) ? "libx265" : ""; }
 
 function fixtures(): { video: Buffer; preview: Buffer; hevc: Buffer } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "apollo-video-client-"));
   const video = path.join(dir, "clip.mp4");
   const preview = path.join(dir, "preview.jpg");
   const hevc = path.join(dir, "hevc.mp4");
-  assert.equal(spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=12:duration=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", video]).status, 0);
+  assert.equal(spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=12:duration=1", "-c:v", h264, "-pix_fmt", "yuv420p", "-movflags", "+faststart", video]).status, 0);
   assert.equal(spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", video, "-frames:v", "1", preview]).status, 0);
-  assert.equal(spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", video, "-c:v", "libx265", "-tag:v", "hvc1", "-pix_fmt", "yuv420p", hevc]).status, 0);
-  const out = { video: fs.readFileSync(video), preview: fs.readFileSync(preview), hevc: fs.readFileSync(hevc) };
+  if (hevcEncoder()) {
+    assert.equal(spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", video, "-c:v", hevcEncoder(), "-tag:v", "hvc1", "-pix_fmt", "yuv420p", hevc]).status, 0);
+  }
+  const out = { video: fs.readFileSync(video), preview: fs.readFileSync(preview), hevc: fs.existsSync(hevc) ? fs.readFileSync(hevc) : Buffer.alloc(0) };
   fs.rmSync(dir, { recursive: true, force: true });
   return out;
 }
 
 describe("ApolloClient video messages", () => {
-  it("sends a chat video with its JPEG preview and downloads it", { skip: !hasFfmpeg }, async () => {
+  it("sends a chat video with its JPEG preview and downloads it", { skip: !hasFfmpeg || !h264 }, async () => {
     const { video, preview } = fixtures();
     assert.equal(isFinalizedH264Mp4(video), true);
     const calls: Array<{ method: string; path: string; body?: Record<string, unknown> }> = [];
@@ -55,18 +60,18 @@ describe("ApolloClient video messages", () => {
     assert.deepEqual(Buffer.from(downloaded.data), video);
   });
 
-  it("rejects HEVC, missing previews, and view-once before sending", { skip: !hasFfmpeg }, async () => {
+  it("rejects HEVC, missing previews, and view-once before sending", { skip: !hasFfmpeg || !h264 }, async () => {
     const { video, preview, hevc } = fixtures();
     let calls = 0;
     const client = new ApolloClient({ token: "tok", fetch: async () => { calls++; return new Response("{}"); } });
-    await assert.rejects(client.sendVideoMessage("room", hevc, { preview }), /finalized H.264/);
+    if (hevc.length) await assert.rejects(client.sendVideoMessage("room", hevc, { preview }), /finalized H.264/);
     await assert.rejects(client.sendVideoMessage("room", video, { preview: Buffer.from("nope") }), /JPEG/);
     await assert.rejects(client.sendVideoMessage("room", video, { preview, viewOnce: true }), /View-once/);
     await assert.rejects(client.getVideoMessage("../1"));
     assert.equal(calls, 0);
   });
 
-  it("publishes a video story with photo as the preview", { skip: !hasFfmpeg }, async () => {
+  it("publishes a video story with photo as the preview", { skip: !hasFfmpeg || !h264 }, async () => {
     const { video, preview } = fixtures();
     let body: Record<string, unknown> | undefined;
     const client = new ApolloClient({

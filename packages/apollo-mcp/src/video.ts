@@ -135,6 +135,13 @@ async function probeDuration(ffprobe: string, source: string): Promise<number | 
   return Number.isFinite(duration) && duration > 0 ? duration : undefined;
 }
 
+async function h264Encoder(ffmpeg: string): Promise<string> {
+  const listing = await run(ffmpeg, ["-hide_banner", "-encoders"], 10_000);
+  if (/\blibx264\b/.test(listing)) return "libx264";
+  if (/\blibopenh264\b/.test(listing)) return "libopenh264";
+  throw new Error("ffmpeg has no H.264 encoder (libx264 or libopenh264).");
+}
+
 async function makePreview(ffmpeg: string, source: string, output: string): Promise<Buffer> {
   await run(ffmpeg, [
     "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
@@ -157,6 +164,7 @@ async function transcode(ffmpeg: string, source: string, output: string, maxByte
     { scale: "480:360", crf: "32", audio: "48k" },
   ];
   let last: Buffer | undefined;
+  const encoder = await h264Encoder(ffmpeg);
   for (const attempt of attempts) {
     await run(ffmpeg, [
       "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
@@ -165,7 +173,9 @@ async function transcode(ffmpeg: string, source: string, output: string, maxByte
       "-t", String(maxSeconds),
       "-map", "0:v:0", "-map", "0:a:0?",
       "-vf", "scale=" + attempt.scale + ":force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p",
-      "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", attempt.crf,
+      "-c:v", encoder,
+      ...(encoder === "libx264" ? ["-profile:v", "high", "-preset", "veryfast", "-crf", attempt.crf] : ["-b:v", attempt.crf === "23" ? "1500k" : attempt.crf === "26" ? "900k" : attempt.crf === "28" ? "500k" : "300k"]),
+      "-pix_fmt", "yuv420p",
       "-c:a", "aac", "-b:a", attempt.audio, "-ac", "2",
       "-movflags", "+faststart",
       "-f", "mp4", output,
