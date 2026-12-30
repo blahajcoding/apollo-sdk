@@ -34,3 +34,14 @@ export type {
   GroupPreview,
   UpdateGroupDetailsOptions,
 } from "./groups.js";
+
+export type {
+  ChatPin,
+  ChatPinsResponse,
+  ChatMuteResponse,
+  ChatMuteUntil,
+  ChatOkResponse,
+  MarkChatUnreadOptions,
+  MarkChatUnreadResult,
+  MarkChatReadOptions,
+} from "./conversations.js";

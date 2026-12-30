@@ -21,6 +21,7 @@ export const PHASE1_READ_ONLY_TOOL_NAMES = [
   "apollo_preview_group_invite",
   "apollo_get_group_invite_link",
   "apollo_get_group_photo",
+  "apollo_list_blocked_users",
 ] as const;
 
 export const PHASE2_MUTATING_TOOL_NAMES = [
@@ -53,6 +54,15 @@ export const PHASE2_MUTATING_TOOL_NAMES = [
   "apollo_leave_group",
   "apollo_set_group_access",
   "apollo_join_group_invite",
+  "apollo_pin_chat",
+  "apollo_unpin_chat",
+  "apollo_mute_chat",
+  "apollo_unmute_chat",
+  "apollo_mark_chat_unread",
+  "apollo_mark_chat_read",
+  "apollo_clear_chat",
+  "apollo_block_user",
+  "apollo_unblock_user",
 ] as const;
 
 export const PHASE3_EVENT_TOOL_NAMES = [
@@ -451,6 +461,14 @@ export function registerApolloReadTools(server: McpServer, client: ApolloClient)
         base64: Buffer.from(photo.data).toString("base64"),
       };
     }),
+  );
+
+  server.tool(
+    "apollo_list_blocked_users",
+    "List the Apollo Social users you have blocked (GET /state, blocked array).",
+    {},
+    readOnlyAnnotations,
+    async () => storyToolResult(async () => ({ blocked: await client.listBlockedUsers() })),
   );
 }
 
@@ -971,6 +989,99 @@ export function registerApolloMutatingTools(server: McpServer, client: ApolloCli
     { link: z.string().min(1).describe("Invitation link or UUID. Include the part after #.") },
     writeAnnotations,
     async ({ link }) => storyToolResult(() => client.joinGroupInvite(link)),
+  );
+
+
+  server.tool(
+    "apollo_pin_chat",
+    "Pin an Apollo chat to the top of your chat list (POST /rooms/{roomId}/pin { pinned: true }). Returns { pins: [{ room, priority }] }. The room then shows pinPriority in apollo_list_chats.",
+    { roomId: z.string().min(1).describe("Chat room UUID from apollo_list_chats.") },
+    writeAnnotations,
+    async ({ roomId }) => storyToolResult(() => client.pinChat(roomId)),
+  );
+
+  server.tool(
+    "apollo_unpin_chat",
+    "Unpin an Apollo chat (POST /rooms/{roomId}/pin { pinned: false }). Returns the remaining { pins }.",
+    { roomId: z.string().min(1).describe("Chat room UUID from apollo_list_chats.") },
+    writeAnnotations,
+    async ({ roomId }) => storyToolResult(() => client.unpinChat(roomId)),
+  );
+
+  server.tool(
+    "apollo_mute_chat",
+    "Mute notifications for an Apollo chat (POST /rooms/{roomId}/notifications { until }). Omit until to mute until you unmute. Pass until as Unix seconds for a timed mute. Returns { ok, mutedUntil } where -1 means muted until turned back on. The room shows mutedUntil while muted.",
+    {
+      roomId: z.string().min(1).describe("Chat room UUID from apollo_list_chats."),
+      until: z.number().int().positive().optional().describe("Optional Unix time in seconds when the mute ends. Omit to mute until unmuted."),
+    },
+    writeAnnotations,
+    async ({ roomId, until }) => storyToolResult(() => client.muteChat(roomId, until ?? "forever")),
+  );
+
+  server.tool(
+    "apollo_unmute_chat",
+    "Unmute notifications for an Apollo chat (POST /rooms/{roomId}/notifications { until: 0 }). Returns { ok, mutedUntil: 0 }.",
+    { roomId: z.string().min(1).describe("Chat room UUID from apollo_list_chats.") },
+    writeAnnotations,
+    async ({ roomId }) => storyToolResult(() => client.unmuteChat(roomId)),
+  );
+
+  server.tool(
+    "apollo_mark_chat_unread",
+    "Mark an Apollo chat unread (POST /rooms/{roomId}/unread { through, marker }). through must be the seq of a message still visible in the chat, usually the latest. The server stores the marker as rooms[].reminder. Returns { ok, marker }; keep marker if you want to pass it as reminder to apollo_mark_chat_read.",
+    {
+      roomId: z.string().min(1).describe("Chat room UUID from apollo_list_chats."),
+      through: z.number().int().nonnegative().describe("Seq of a visible message, usually the latest message in the chat."),
+      marker: z.string().uuid().optional().describe("Optional UUID marker. Generated when omitted."),
+    },
+    writeAnnotations,
+    async ({ roomId, through, marker }) => storyToolResult(() => client.markChatUnread(roomId, { through, marker })),
+  );
+
+  server.tool(
+    "apollo_mark_chat_read",
+    "Mark an Apollo chat read (POST /rooms/{roomId} { action: 'read', through, reminder? }). If the chat was marked unread manually, pass its rooms[].reminder, otherwise it stays unread. This does not send read receipts for individual messages.",
+    {
+      roomId: z.string().min(1).describe("Chat room UUID from apollo_list_chats."),
+      through: z.number().int().nonnegative().describe("Seq to mark read through, usually the latest message."),
+      reminder: z.string().min(1).optional().describe("rooms[].reminder from apollo_list_chats, required to clear a manual unread mark."),
+    },
+    writeAnnotations,
+    async ({ roomId, through, reminder }) => storyToolResult(() => client.markChatRead(roomId, { through, reminder })),
+  );
+
+  server.tool(
+    "apollo_clear_chat",
+    "Clear an Apollo chat's history for you only (POST /rooms/{roomId} { action: 'clear', through? }). Other members keep their copy. This cannot be undone. If through is omitted, every message currently visible to you is cleared. The room's history then reports clearedThrough.",
+    {
+      roomId: z.string().min(1).describe("Chat room UUID from apollo_list_chats."),
+      through: z.number().int().nonnegative().optional().describe("Clear messages up to this seq. Omit to clear all currently visible messages."),
+    },
+    destructiveAnnotations,
+    async ({ roomId, through }) => storyToolResult(() => client.clearChat(roomId, through)),
+  );
+
+  server.tool(
+    "apollo_block_user",
+    "Block an Apollo Social user (POST /blocks { user, blocked: true }). The app says this removes the friendship and hides shared chats and stories. Unblock later with apollo_unblock_user. Provide userId or username.",
+    {
+      userId: z.string().min(1).optional().describe("User UUID."),
+      username: z.string().min(1).optional().describe("Username, with or without @."),
+    },
+    destructiveAnnotations,
+    async ({ userId, username }) => storyToolResult(async () => client.blockUser(await resolveUserId(client, { userId, username }))),
+  );
+
+  server.tool(
+    "apollo_unblock_user",
+    "Unblock an Apollo Social user (POST /blocks { user, blocked: false }). Provide userId or username. Success response shape is unverified.",
+    {
+      userId: z.string().min(1).optional().describe("User UUID."),
+      username: z.string().min(1).optional().describe("Username, with or without @."),
+    },
+    writeAnnotations,
+    async ({ userId, username }) => storyToolResult(async () => client.unblockUser(await resolveUserId(client, { userId, username }))),
   );
 
   server.tool(

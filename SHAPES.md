@@ -541,4 +541,54 @@ The exact https host is not a literal in the parser; it is compared with the app
 
 ### Public groups, pins, and mute
 - There is no public-group list endpoint. `GET /groups`, `GET /groups/public`, and `GET /public-groups` returned 404 `{"error":"Not found."}`. Public groups are opened from an invitation link.
-- No route was found for removing another member, pinning a chat, or muting a group. `reminder` exists on rooms and is used with `{ "action": "read", "through": ..., "reminder"?: ... }`; that is not group-specific and was not added.
+- No route was found for removing another member. Pinning and muting chats are covered under Conversation controls. `reminder` exists on rooms and is used with `{ "action": "read", "through": ..., "reminder"?: ... }`; that is not group-specific and was not added.
+
+
+## Conversation controls (added 2026-12-30)
+
+These routes are newer than the decompiled iOS build (1.0.2 build 17). That binary contains no `/pin`, `/notifications` (room mute), or pin/mute request strings. The routes were found by probing the live API with a nonexistent room ID, then confirmed on the nib↔juni direct chat where noted. `GET /state` flags `chatPins` and `conversationSettings` were `true`.
+
+Room fields in `GET /state`:
+- `rooms[].pinPriority` (number): present only while the chat is pinned. Observed `7` right after pinning, equal to that room's `revision`.
+- `rooms[].mutedUntil` (number): `-1` means muted until turned back on; a positive value is Unix seconds when the mute ends. Absent when not muted. `0` is returned by an unmute response but is not stored on the room.
+- `rooms[].reminder` (string): the `marker` UUID from mark-unread, present while a manual unread mark is active.
+- `rooms[].unread` (boolean).
+- `clearedThrough` appears on `POST /rooms/{roomId}/history`, not on the room in `GET /state`.
+
+### 47. `POST /rooms/{roomId}/pin` (`apollo_pin_chat`, `apollo_unpin_chat`) — verified live
+- **Body:** `{ "pinned": true }` to pin, `{ "pinned": false }` to unpin. A missing or non-boolean `pinned` returns 400 `{ "error": "Choose Pin or Unpin." }`.
+- **Response:** `{ "pins": [{ "room": "<room-id>", "priority": 7 }] }` after pinning, `{ "pins": [] }` after unpinning. `pins` is the full list of pinned rooms.
+- **Errors:** nonexistent room returns 404 `{ "error": "Chat unavailable." }`.
+
+### 48. `POST /rooms/{roomId}/notifications` (`apollo_mute_chat`, `apollo_unmute_chat`) — verified live
+- **Body:** `{ "until": <integer> }`. `-1` mutes until unmuted. `0` unmutes. A positive Unix time in **seconds** ends the mute then. Milliseconds, numeric strings, `null`, and values below `-1` return 400 `{ "error": "Choose a mute duration." }`.
+- **Response:** `{ "ok": true, "mutedUntil": <until> }`, echoing the value sent (`-1`, `0`, or the timestamp).
+- `POST /rooms/{roomId}/mute` returns 404 `{ "error": "Not found." }`.
+
+### 49. `POST /rooms/{roomId}/unread` (`apollo_mark_chat_unread`) — verified live
+- **Body:** `{ "through": <seq>, "marker": "<UUID>" }`. `through` must be the seq of a message still visible in the room. `marker` must be a UUID; the app generates one with `UUID()` and the uppercase `uuidString`. Missing `through`, missing `marker`, an empty marker, a non-UUID marker, or a seq that is not visible returns 400 `{ "error": "Choose a visible message." }`.
+- **Response:** `{ "ok": true }`.
+- **Effect:** `rooms[].unread` becomes `true` and `rooms[].reminder` becomes the marker.
+- The decompiled app builds this request in `FUN_1001e4358`, with body keys `through` and `marker`.
+
+### 50. `POST /rooms/{roomId}` with `action: "read"` (`apollo_mark_chat_read`) — verified live
+- **Body:** `{ "action": "read", "through": <seq> }`, optionally with `"reminder": "<rooms[].reminder>"`.
+- **Response:** `{ "ok": true }`.
+- **Effect:** without `reminder`, the call does not clear a manual unread mark: `unread` and `reminder` stayed as they were. With the matching `reminder`, the manual mark is cleared, `reminder` disappears, and `unread` becomes `false`. A null or empty `reminder` does not clear it.
+- The decompiled app builds `{ "action": "read", "through": <int>, "reminder"?: <string> }` in `FUN_100181c6c` and sends it to `rooms/{id}`.
+- This is separate from read receipts (`POST /rooms/{roomId}/viewed`).
+
+### 51. `POST /rooms/{roomId}` with `action: "clear"` (`apollo_clear_chat`) — success verified live unintentionally
+- **Body:** `{ "action": "clear" }`, or `{ "action": "clear", "through": <seq> }`. The decompiled app always sends `through` (`FUN_10051f534` builds `{ "action": <string>, "through": <int>, "reminder"?: <string> }`).
+- **Response:** `{ "ok": true }`.
+- **Effect observed:** `{ "action": "clear" }` with no `through`, sent to the nib↔juni direct chat by mistake, cleared every visible message for nib. Afterwards `GET /state` showed that room with `messages: []`, and `POST /rooms/{roomId}/history` returned `{ "messages": [], "hasEarlier": false, "clearedThrough": 2949, "revision": 7 }`. The app describes this as clearing past messages for you only. It is not reversible through any route found.
+- A nonexistent room returns 404 `{ "error": "Chat unavailable." }`.
+
+### 52. `POST /blocks` (`apollo_block_user`, `apollo_unblock_user`) — errors verified live, success unverified
+- **Body:** `{ "user": "<user-id>", "blocked": true }` to block, `{ "user": "<user-id>", "blocked": false }` to unblock. Built in `FUN_10017ad70`.
+- Missing `blocked` returns 400 `{ "error": "Check block selection." }`. A non-boolean `blocked` returns the same. An unknown or malformed user returns 404 `{ "error": "User unavailable." }`. `GET /blocks` returns 404 `{ "error": "Not found." }`.
+- **Success response:** unverified. Blocking was not tested live.
+- Blocked users are listed in `GET /state` → `blocked` (`apollo_list_blocked_users`).
+- The app says blocking "removes the friendship and hides shared chats and stories. You can unblock in Settings."
+
+No archive or hide-conversation route was found: `POST /rooms/{roomId}/archive` and `POST /rooms/{roomId}/hide` return 404 `{ "error": "Not found." }`.

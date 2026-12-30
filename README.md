@@ -4,7 +4,7 @@ Unofficial TypeScript client SDK (`@blahajcoding/apollo-client`) and Model Conte
 
 > **Disclaimer:** This project is **unofficial** and was produced by reverse-engineering the Apollo Social iOS app. It is **not affiliated with, endorsed by, or supported by Apollo Social or its author**. The API is private and may change without notice.
 
-The MCP server supports both **stdio** and **Streamable HTTP** transports and exposes **49 tools** across reading, messaging, stories (including polls and Apple Music song mentions), notes, friends, events, profile, and bio.
+The MCP server supports both **stdio** and **Streamable HTTP** transports and exposes **59 tools** across reading, messaging, stories (including polls and Apple Music song mentions), notes, friends, events, profile, and bio.
 
 - API wire shapes: [SHAPES.md](./SHAPES.md)
 - Authentication (Google OAuth PKCE, session tokens, HTTP auth): [AUTH.md](./AUTH.md)
@@ -94,7 +94,7 @@ Group chats are rooms whose `group` object is present. `members` lists the other
 
 `client.getGroupInviteLink(roomId)` reads `GET /rooms/{roomId}/invite`. `client.setGroupAccess(roomId, mode, revision)` sends `open` (public), `close` (private), or `replace` (reset the invite link). `client.updateGroupDetails(roomId, { revision, name?, photo?, removePhoto? })` renames a group or changes its photo. `client.addGroupMember(roomId, friendId)` adds one friend. `client.leaveGroup(roomId)` leaves. `client.getGroupPhoto(roomId)` downloads the custom photo.
 
-There is no separate public-group directory: public groups are joined through an invitation link. No remove-member endpoint was found. `chatPins` and `conversationSettings` are feature flags in `GET /state`; no group pin or mute route was found.
+There is no separate public-group directory: public groups are joined through an invitation link. No remove-member endpoint was found. `chatPins` and `conversationSettings` are feature flags in `GET /state`. Pinning and muting are room-level controls (see Conversation controls) and work on direct and group chats.
 
 A group could not be created live with only @juni, because a group needs two other members. Success responses for group mutations are therefore unverified. See [SHAPES.md](./SHAPES.md).
 
@@ -114,13 +114,17 @@ A group could not be created live with only @juni, because a group needs two oth
 
 `ApolloClient` sends `User-Agent: curl/8.4.0` by default, because the API's Cloudflare layer rejects some default HTTP library user agents. See [AUTH.md](./AUTH.md) for how to obtain a session token.
 
+## Conversation controls
+
+`client.pinChat(roomId)` and `client.unpinChat(roomId)` call `POST /rooms/{roomId}/pin` with `{ pinned }`. `client.muteChat(roomId, until?)` and `client.unmuteChat(roomId)` call `POST /rooms/{roomId}/notifications` with `{ until }`: `-1` mutes until unmuted, `0` unmutes, and a Unix time in seconds ends a timed mute. `client.markChatUnread(roomId, { through, marker? })` calls `POST /rooms/{roomId}/unread`. `client.markChatRead(roomId, { through, reminder? })` and `client.clearChat(roomId, through?)` call `POST /rooms/{roomId}` with `action` `read` or `clear`. `client.blockUser(userId)` and `client.unblockUser(userId)` call `POST /blocks` with `{ user, blocked }`. `client.listBlockedUsers()` reads `blocked` from `GET /state`. See SHAPES.md for exact shapes.
+
 ## MCP server
 
-49 tools:
+59 tools:
 
 | Area | Tools |
 |---|---|
-| Read | `apollo_get_me`, `apollo_list_chats`, `apollo_read_chat`, `apollo_list_stories`, `apollo_get_story_viewers`, `apollo_get_story_media`, `apollo_list_events`, `apollo_get_profile`, `apollo_find_user`, `apollo_list_notifications`, `apollo_list_notes`, `apollo_get_privacy`, `apollo_get_story_collaborators`, `apollo_get_story_share_recipients`, `apollo_preview_group_invite`, `apollo_get_group_invite_link`, `apollo_get_group_photo` |
+| Read | `apollo_get_me`, `apollo_list_chats`, `apollo_read_chat`, `apollo_list_stories`, `apollo_get_story_viewers`, `apollo_get_story_media`, `apollo_list_events`, `apollo_get_profile`, `apollo_find_user`, `apollo_list_notifications`, `apollo_list_notes`, `apollo_get_privacy`, `apollo_get_story_collaborators`, `apollo_get_story_share_recipients`, `apollo_preview_group_invite`, `apollo_get_group_invite_link`, `apollo_get_group_photo`, `apollo_list_blocked_users` |
 | Messaging | `apollo_send_message`, `apollo_react_message`, `apollo_unsend_message` |
 | Stories | `apollo_create_story` (photo/text, optional poll, optional Apple Music `songLink`), `apollo_vote_poll`, `apollo_delete_story`, `apollo_invite_story_collaborators`, `apollo_remove_story_collaborator`, `apollo_accept_story_collaboration`, `apollo_hide_story_collaboration`, `apollo_send_story` |
 | Notes | `apollo_set_note`, `apollo_vote_note`, `apollo_delete_note` |
@@ -128,9 +132,10 @@ A group could not be created live with only @juni, because a group needs two oth
 | Friends | `apollo_add_friend`, `apollo_accept_friend`, `apollo_decline_friend`, `apollo_cancel_friend` |
 | Profile | `apollo_set_profile`, `apollo_set_bio`, `apollo_set_privacy` |
 | Groups | `apollo_create_group`, `apollo_update_group_details`, `apollo_add_group_member`, `apollo_leave_group`, `apollo_set_group_access`, `apollo_join_group_invite` |
+| Conversation controls | `apollo_pin_chat`, `apollo_unpin_chat`, `apollo_mute_chat`, `apollo_unmute_chat`, `apollo_mark_chat_unread`, `apollo_mark_chat_read`, `apollo_clear_chat`, `apollo_block_user`, `apollo_unblock_user` |
 | Events | `apollo_create_event`, `apollo_rsvp_event`, `apollo_cancel_event` |
 
-Pass `--read-only` or set `APOLLO_READ_ONLY=1` to expose only the 17 read-only tools.
+Pass `--read-only` or set `APOLLO_READ_ONLY=1` to expose only the 18 read-only tools.
 
 ### stdio (default)
 

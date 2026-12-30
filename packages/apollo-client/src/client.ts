@@ -1,6 +1,16 @@
 import { parseAppleMusicSongLink } from "./song-links.js";
 import crypto from "node:crypto";
 import * as groups from "./groups.js";
+import * as conversations from "./conversations.js";
+import type {
+  ChatMuteResponse,
+  ChatMuteUntil,
+  ChatOkResponse,
+  ChatPinsResponse,
+  MarkChatReadOptions,
+  MarkChatUnreadOptions,
+  MarkChatUnreadResult,
+} from "./conversations.js";
 import type {
   GroupAccessMode,
   GroupInviteLink,
@@ -801,6 +811,70 @@ export class ApolloClient {
   /** GET /rooms/{roomId}/photo — download the group's custom photo. */
   async getGroupPhoto(roomId: string): Promise<{ data: Uint8Array; contentType: string }> {
     return groups.getPhoto(this.transport, roomId);
+  }
+
+  /** POST /rooms/{roomId}/pin { pinned: true } — pin a chat to the top of the chat list. */
+  async pinChat(roomId: string): Promise<ChatPinsResponse> {
+    return conversations.setPinned(this.transport, roomId, true);
+  }
+
+  /** POST /rooms/{roomId}/pin { pinned: false } — unpin a chat. */
+  async unpinChat(roomId: string): Promise<ChatPinsResponse> {
+    return conversations.setPinned(this.transport, roomId, false);
+  }
+
+  /**
+   * POST /rooms/{roomId}/notifications { until } — mute notifications for a chat.
+   * until: "forever" (default) mutes until unmuted; a Unix time in seconds ends the mute then.
+   */
+  async muteChat(roomId: string, until: ChatMuteUntil = "forever"): Promise<ChatMuteResponse> {
+    if (until === 0) throw new Error("muteChat cannot use 0; call unmuteChat instead.");
+    return conversations.setMuted(this.transport, roomId, until);
+  }
+
+  /** POST /rooms/{roomId}/notifications { until: 0 } — unmute a chat. */
+  async unmuteChat(roomId: string): Promise<ChatMuteResponse> {
+    return conversations.setMuted(this.transport, roomId, 0);
+  }
+
+  /**
+   * POST /rooms/{roomId}/unread { through, marker } — mark a chat unread.
+   * through must be a visible message seq. marker is a UUID stored as rooms[].reminder.
+   */
+  async markChatUnread(roomId: string, options: MarkChatUnreadOptions): Promise<MarkChatUnreadResult> {
+    return conversations.markUnread(this.transport, roomId, options);
+  }
+
+  /**
+   * POST /rooms/{roomId} { action: "read", through, reminder? } — mark a chat read.
+   * Pass rooms[].reminder when the chat was marked unread manually, or the mark stays.
+   */
+  async markChatRead(roomId: string, options: MarkChatReadOptions): Promise<ChatOkResponse> {
+    return conversations.markRead(this.transport, roomId, options);
+  }
+
+  /**
+   * POST /rooms/{roomId} { action: "clear", through? } — clear chat history for you only.
+   * Without through, every currently visible message is cleared. Not reversible.
+   */
+  async clearChat(roomId: string, through?: number): Promise<ChatOkResponse> {
+    return conversations.clearChat(this.transport, roomId, through);
+  }
+
+  /** POST /blocks { user, blocked: true } — block a user. Removes the friendship and hides shared chats and stories. */
+  async blockUser(userId: string): Promise<Record<string, unknown>> {
+    return conversations.setBlocked(this.transport, userId, true);
+  }
+
+  /** POST /blocks { user, blocked: false } — unblock a user. */
+  async unblockUser(userId: string): Promise<Record<string, unknown>> {
+    return conversations.setBlocked(this.transport, userId, false);
+  }
+
+  /** GET /state — list users you have blocked. */
+  async listBlockedUsers(options: { forceRefresh?: boolean } = {}): Promise<UserProfile[]> {
+    const state = await this.ensureState({ forceRefresh: options.forceRefresh ?? true });
+    return state.blocked ?? [];
   }
 
   /** GET /stories/{storyId}/viewers — list users who viewed one of your stories. */

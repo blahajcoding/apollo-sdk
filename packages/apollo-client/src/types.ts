@@ -104,11 +104,16 @@ export interface Room {
   pastGroup?: boolean;
   group?: GroupDetails;
   typing?: string[];
-  reminder?: unknown;
+  /** Manual unread marker (a client UUID) set by POST /rooms/{roomId}/unread. Absent otherwise. */
+  reminder?: string;
   revision?: number;
   pulse?: unknown;
   hasEarlier?: boolean;
   clearedThrough?: number;
+  /** Present while the chat is pinned. */
+  pinPriority?: number;
+  /** -1 = muted until turned back on; otherwise Unix seconds when the mute ends. Absent when not muted. */
+  mutedUntil?: number;
 }
 
 /** FD#447 / FD#467 */
