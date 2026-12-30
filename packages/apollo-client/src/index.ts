@@ -24,3 +24,13 @@ export type {
   StoryShareRecipients,
   MessageStoryCard,
 } from "./collaborations.js";
+
+export { parseGroupInviteCode } from "./groups.js";
+export type {
+  GroupAccessMode,
+  GroupInviteLink,
+  GroupJoinResult,
+  GroupMutationResult,
+  GroupPreview,
+  UpdateGroupDetailsOptions,
+} from "./groups.js";

@@ -1,5 +1,14 @@
 import { parseAppleMusicSongLink } from "./song-links.js";
 import crypto from "node:crypto";
+import * as groups from "./groups.js";
+import type {
+  GroupAccessMode,
+  GroupInviteLink,
+  GroupJoinResult,
+  GroupMutationResult,
+  GroupPreview,
+  UpdateGroupDetailsOptions,
+} from "./groups.js";
 import {
   listRecipients,
   respondToCollaboration,
@@ -733,6 +742,65 @@ export class ApolloClient {
   /** Send an existing story to specific friends as chat messages, without inviting them to collaborate. */
   async sendStory(storyId: string, userIds: string[]): Promise<StoryShareRecipients> {
     return sendToRecipients(this.transport, storyId, userIds, "share");
+  }
+
+  /**
+   * POST /rooms — create a group chat with at least two other accepted friends.
+   * One member opens the existing direct chat instead of creating a group.
+   */
+  async createGroup(members: string[]): Promise<ApiReply> {
+    if (!Array.isArray(members) || members.length < 2) {
+      throw new Error("createGroup requires at least two member user IDs.");
+    }
+    const ids = [...new Set(members.map((id) => {
+      if (typeof id !== "string" || !id.trim()) throw new Error("member user IDs must be non-empty.");
+      return id.toLowerCase();
+    }))];
+    if (ids.length < 2) throw new Error("createGroup requires at least two member user IDs.");
+    return this.createRoom(ids);
+  }
+
+  /** POST /groups/preview — preview a group invitation without joining. */
+  async previewGroupInvite(linkOrCode: string): Promise<GroupPreview> {
+    return groups.previewGroup(this.transport, linkOrCode);
+  }
+
+  /** POST /groups/join — join a group from an invitation link or code. */
+  async joinGroupInvite(linkOrCode: string): Promise<GroupJoinResult> {
+    return groups.joinGroup(this.transport, linkOrCode);
+  }
+
+  /** GET /rooms/{roomId}/invite — read the group's invitation link. */
+  async getGroupInviteLink(roomId: string): Promise<GroupInviteLink> {
+    return groups.getInviteLink(this.transport, roomId);
+  }
+
+  /**
+   * POST /rooms/{roomId}/access — open (make public), close (make private), or replace (reset the invite link).
+   * revision is the current group.revision.
+   */
+  async setGroupAccess(roomId: string, mode: GroupAccessMode, revision: number): Promise<GroupMutationResult> {
+    return groups.setAccess(this.transport, roomId, mode, revision);
+  }
+
+  /** POST /rooms/{roomId}/details — rename a group or change its photo. Creator only. */
+  async updateGroupDetails(roomId: string, options: UpdateGroupDetailsOptions): Promise<GroupMutationResult> {
+    return groups.updateDetails(this.transport, roomId, options);
+  }
+
+  /** POST /rooms/{roomId}/add — add one accepted friend to an open public group. */
+  async addGroupMember(roomId: string, friendId: string): Promise<GroupMutationResult> {
+    return groups.addMember(this.transport, roomId, friendId);
+  }
+
+  /** POST /rooms/{roomId}/leave — leave a group. */
+  async leaveGroup(roomId: string): Promise<GroupMutationResult> {
+    return groups.leaveGroup(this.transport, roomId);
+  }
+
+  /** GET /rooms/{roomId}/photo — download the group's custom photo. */
+  async getGroupPhoto(roomId: string): Promise<{ data: Uint8Array; contentType: string }> {
+    return groups.getPhoto(this.transport, roomId);
   }
 
   /** GET /stories/{storyId}/viewers — list users who viewed one of your stories. */

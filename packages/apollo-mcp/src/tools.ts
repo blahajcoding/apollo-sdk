@@ -18,6 +18,9 @@ export const PHASE1_READ_ONLY_TOOL_NAMES = [
   "apollo_get_privacy",
   "apollo_get_story_collaborators",
   "apollo_get_story_share_recipients",
+  "apollo_preview_group_invite",
+  "apollo_get_group_invite_link",
+  "apollo_get_group_photo",
 ] as const;
 
 export const PHASE2_MUTATING_TOOL_NAMES = [
@@ -44,6 +47,12 @@ export const PHASE2_MUTATING_TOOL_NAMES = [
   "apollo_accept_story_collaboration",
   "apollo_hide_story_collaboration",
   "apollo_send_story",
+  "apollo_create_group",
+  "apollo_update_group_details",
+  "apollo_add_group_member",
+  "apollo_leave_group",
+  "apollo_set_group_access",
+  "apollo_join_group_invite",
 ] as const;
 
 export const PHASE3_EVENT_TOOL_NAMES = [
@@ -410,6 +419,38 @@ export function registerApolloReadTools(server: McpServer, client: ApolloClient)
     { storyId: z.string().min(1).describe("Story UUID.") },
     readOnlyAnnotations,
     async ({ storyId }) => storyToolResult(() => client.getStoryShareRecipients(storyId)),
+  );
+
+  server.tool(
+    "apollo_preview_group_invite",
+    "Preview an Apollo group invitation without joining. Accepts a bare invitation UUID, an https link whose fragment is the UUID, or friends://group/<uuid>. Returns { name, count, member }.",
+    { link: z.string().min(1).describe("Invitation link or UUID. Include the part after #.") },
+    readOnlyAnnotations,
+    async ({ link }) => storyToolResult(() => client.previewGroupInvite(link)),
+  );
+
+  server.tool(
+    "apollo_get_group_invite_link",
+    "Read a group's invitation link with GET /rooms/{roomId}/invite. Private groups and unavailable links return an error.",
+    { roomId: z.string().min(1).describe("Group room UUID.") },
+    readOnlyAnnotations,
+    async ({ roomId }) => storyToolResult(() => client.getGroupInviteLink(roomId)),
+  );
+
+  server.tool(
+    "apollo_get_group_photo",
+    "Download a group's custom photo with GET /rooms/{roomId}/photo. Returns the content type, size, and base64 data.",
+    { roomId: z.string().min(1).describe("Group room UUID.") },
+    readOnlyAnnotations,
+    async ({ roomId }) => storyToolResult(async () => {
+      const photo = await client.getGroupPhoto(roomId);
+      return {
+        roomId,
+        contentType: photo.contentType,
+        bytes: photo.data.byteLength,
+        base64: Buffer.from(photo.data).toString("base64"),
+      };
+    }),
   );
 }
 
@@ -867,6 +908,69 @@ export function registerApolloMutatingTools(server: McpServer, client: ApolloCli
     },
     writeAnnotations,
     async ({ storyId, userIds }) => storyToolResult(() => client.sendStory(storyId, userIds)),
+  );
+
+
+  server.tool(
+    "apollo_create_group",
+    "Create an Apollo group chat with at least two other accepted friends (POST /rooms { members }). One member opens the existing direct chat instead.",
+    { members: z.array(z.string().min(1)).min(2).describe("At least two accepted friend user IDs.") },
+    writeAnnotations,
+    async ({ members }) => storyToolResult(() => client.createGroup(members)),
+  );
+
+  server.tool(
+    "apollo_update_group_details",
+    "Rename a group or change its photo (POST /rooms/{roomId}/details). Only the creator can edit. Pass the current group.revision. An empty name shows member names.",
+    {
+      roomId: z.string().min(1).describe("Group room UUID."),
+      revision: z.number().int().nonnegative().describe("Current group.revision from GET /state."),
+      name: z.string().max(50).optional().describe("New group name, up to 50 characters. Empty string clears the custom name."),
+      photo: z.string().min(1).optional().describe("Base64 image for the group photo."),
+      removePhoto: z.boolean().optional().describe("Set true to remove the custom photo."),
+    },
+    writeAnnotations,
+    async ({ roomId, revision, name, photo, removePhoto }) =>
+      storyToolResult(() => client.updateGroupDetails(roomId, { revision, name, photo, removePhoto })),
+  );
+
+  server.tool(
+    "apollo_add_group_member",
+    "Add one accepted friend to an open public group (POST /rooms/{roomId}/add { friend }).",
+    {
+      roomId: z.string().min(1).describe("Group room UUID."),
+      friendId: z.string().min(1).describe("Accepted friend user ID."),
+    },
+    writeAnnotations,
+    async ({ roomId, friendId }) => storyToolResult(() => client.addGroupMember(roomId, friendId)),
+  );
+
+  server.tool(
+    "apollo_leave_group",
+    "Leave an Apollo group (POST /rooms/{roomId}/leave).",
+    { roomId: z.string().min(1).describe("Group room UUID.") },
+    destructiveAnnotations,
+    async ({ roomId }) => storyToolResult(() => client.leaveGroup(roomId)),
+  );
+
+  server.tool(
+    "apollo_set_group_access",
+    "Change group access (POST /rooms/{roomId}/access { mode, revision }). open makes the group public, close makes it private, replace resets the invite link. Only the creator can change access.",
+    {
+      roomId: z.string().min(1).describe("Group room UUID."),
+      mode: z.enum(["open", "close", "replace"]).describe("open = public, close = private, replace = reset invite link."),
+      revision: z.number().int().nonnegative().describe("Current group.revision from GET /state."),
+    },
+    writeAnnotations,
+    async ({ roomId, mode, revision }) => storyToolResult(() => client.setGroupAccess(roomId, mode, revision)),
+  );
+
+  server.tool(
+    "apollo_join_group_invite",
+    "Join an Apollo group from an invitation link or code (POST /groups/join { code }).",
+    { link: z.string().min(1).describe("Invitation link or UUID. Include the part after #.") },
+    writeAnnotations,
+    async ({ link }) => storyToolResult(() => client.joinGroupInvite(link)),
   );
 
   server.tool(

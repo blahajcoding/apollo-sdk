@@ -84,10 +84,12 @@ export interface Message {
 }
 
 export interface GroupDetails {
-  creator?: string;
-  name?: string;
+  creator?: string | null;
+  /** Null when the group has no custom name and member names are shown. */
+  name?: string | null;
   revision?: number;
-  picture?: string;
+  /** Live replies use 0 when there is no custom photo. */
+  picture?: string | number;
   isPublic?: boolean;
 }
 

@@ -470,3 +470,75 @@ Observed live on 2026-12-30:
   ```
 - Sharing does not create a collaboration invitation and does not change the story's audience. Both modes of this endpoint accept the fields `mode` and `recipients`; `"invite"` and `"share"` are values of `mode`, not separate body keys.
 - To remove a delivered share, unsend its chat message with `unsendMessage(seq)`.
+
+## Groups
+
+Group chats are `rooms[]` entries that include a `group` object. `members` contains the other members, not the signed-in user. Observed live on @nib: a group created by @juni had members @juni and @emb, and
+
+```json
+"group": { "creator": "<user-id>", "name": null, "revision": 0, "picture": 0, "isPublic": false }
+```
+
+`name: null` means no custom name. `picture: 0` means no custom photo. `GET /state` flags `groupDetails`, `publicGroups`, `chatPins`, and `conversationSettings` were `true`. They are feature flags, not lists.
+
+A group needs two other members. `POST /rooms` with one member returns the existing direct chat. Live, `{ "members": ["<juni>"] }` returned the existing DM id. `{ "members": [] }` returned 403 `{"error":"Choose accepted friends."}`. Including yourself, `{ "members": ["<nib>", "<juni>"] }`, returned the same 403. No test group was created, because the only approved other person was @juni. Success responses below are therefore **unverified live** unless stated otherwise.
+
+### 38. `POST /rooms` — create a group (`apollo_create_group`)
+- **Request:** `{ "members": ["<user-id>", "<user-id>"] }` with at least two accepted friends. The app does not send a name or photo at creation.
+- **Response:** `{ "id": "<room-uuid>" }` is the known room-creation response. Whether a newly created group returns extra fields is unverified.
+- **Verified live:** one member returns the existing DM; empty members and including yourself return 403 `{"error":"Choose accepted friends."}`.
+
+### 39. `POST /groups/preview` (`apollo_preview_group_invite`) — errors verified live
+- **Request:** `{ "code": "<invitation-uuid>" }`
+- **Response shape from the app:** `{ "name": string | null, "count": number, "member": boolean }`. Success was not observed live.
+- **Errors verified live:** missing or malformed code → 400 `{"error":"Check the invitation link."}`. Unknown UUID → 404 `{"error":"This invitation is unavailable or the group is full."}`. `GET /groups/preview` → 404 `{"error":"Not found."}`.
+
+### 40. `POST /groups/join` (`apollo_join_group_invite`) — errors verified live
+- **Request:** `{ "code": "<invitation-uuid>" }`
+- **Response:** unverified. The room id is expected, but was not observed.
+- **Errors verified live:** same as preview. Missing or malformed code → 400 `{"error":"Check the invitation link."}`. Unknown UUID → 404 `{"error":"This invitation is unavailable or the group is full."}`.
+
+### Invitation links
+The app parser accepts:
+- an `https` URL whose fragment, the part after `#`, is a UUID. If the fragment is missing, the app says "Paste the full Apollo group link, including the part after #."
+- `friends://group/<uuid>`, where the path is `/` plus a UUID.
+
+The exact https host is not a literal in the parser; it is compared with the app's configured host. `parseGroupInviteCode()` accepts a bare UUID, an https URL with a UUID fragment, and `friends://group/<uuid>`. It does not check the https host.
+
+### 41. `GET /rooms/{roomId}/invite` (`apollo_get_group_invite_link`) — error verified live
+- **Method:** GET. The app builds `rooms/{id}/invite`. `POST /rooms/{roomId}/invite` returned 404 `{"error":"Not found."}`.
+- **Success response:** unverified. The app treats the invitation as a UUID `code`.
+- **Errors verified live:** unavailable link, a direct chat, a missing room, and a private group → 404 `{"error":"Link unavailable."}`.
+
+### 42. `POST /rooms/{roomId}/access` (`apollo_set_group_access`) — error verified live
+- **Request:** `{ "mode": "open" | "close" | "replace", "revision": <group.revision> }`
+- `open` makes the group public, `close` makes it private, `replace` resets the invite link. These meanings come from the app's GroupAction cases and UI text: "Make group public", "Make group private", "Reset invite link", and "The old link will stop working immediately. Members can share the new one."
+- **Response:** unverified.
+- **Error verified live** on a missing room: 409 `{"error":"Only the creator can change an available group. Reopen it and try again."}`.
+
+### 43. `POST /rooms/{roomId}/details` (`apollo_update_group_details`) — error verified live
+- **Request:** `{ "name": "<name>", "revision": <group.revision>, "photo"?: "<base64>", "removePhoto"?: true }`
+- `photo` is base64. `removePhoto: true` clears the custom photo. An empty name shows member names. The app says "Use 50 characters or fewer."
+- **Response:** unverified.
+- **Error verified live** on a missing room: 403 `{"error":"Only the group creator can edit this group."}`.
+
+### 44. `POST /rooms/{roomId}/add` (`apollo_add_group_member`) — error verified live
+- **Request:** `{ "friend": "<user-id>" }`
+- The app adds one friend at a time. UI: "You can only add friends to an open public group."
+- **Response:** unverified.
+- **Error verified live** on a missing room: 404 `{"error":"That friend can’t join this group."}`
+- No remove-member route was found. Members leave themselves.
+
+### 45. `POST /rooms/{roomId}/leave` (`apollo_leave_group`) — error verified live
+- **Request:** the SDK sends `{}`. Whether the app sends a body is unverified.
+- **Response:** unverified.
+- **Error verified live** on a missing room: 404 `{"error":"Group unavailable."}`
+
+### 46. `GET /rooms/{roomId}/photo` (`apollo_get_group_photo`) — error verified live
+- **Method:** GET.
+- **Success:** image bytes. Unverified live.
+- **Error verified live:** 404 `{"error":"Group photo unavailable."}`
+
+### Public groups, pins, and mute
+- There is no public-group list endpoint. `GET /groups`, `GET /groups/public`, and `GET /public-groups` returned 404 `{"error":"Not found."}`. Public groups are opened from an invitation link.
+- No route was found for removing another member, pinning a chat, or muting a group. `reminder` exists on rooms and is used with `{ "action": "read", "through": ..., "reminder"?: ... }`; that is not group-specific and was not added.
