@@ -5,6 +5,9 @@
 
 export type Timestamp = string | number;
 
+/** The server sends some booleans as `true`/`false` and others as `1`/`0`. Test them for truthiness, not with `=== true`. */
+export type WireBoolean = boolean | 0 | 1;
+
 export interface UserMention {
   id: string;
   username: string;
@@ -28,6 +31,9 @@ export interface UserProfile {
   lastSeen?: Timestamp;
   localPicture?: string;
   canMessage?: boolean;
+  verified?: boolean;
+  /** Sent with people in discovery results. */
+  mutualCount?: number;
 }
 
 /** FD#409 / FD#432 */
@@ -86,7 +92,8 @@ export interface GroupDetails {
 export interface Room {
   id: string;
   members: Array<string | UserProfile>;
-  unread: number;
+  /** Live replies send only whether there are unread messages, not how many. */
+  unread: boolean | number;
   messages: Message[];
   canSend: boolean;
   pastGroup?: boolean;
@@ -138,27 +145,41 @@ export interface StoryPoll {
   counts?: number[];
 }
 
+/** The original story inside a reshare. `image` and `video` are 0/1 flags; the media is at `/stories/{id}` of this id. */
+export interface StoryEmbed {
+  id: string;
+  author: string | UserProfile;
+  expires?: Timestamp;
+  image?: string | number;
+  video?: string | number;
+  text?: string | null;
+}
+
 /** FD#445 / FD#458 */
 export interface Story {
   id: string;
-  author: string;
+  /** Live replies send the author's profile, not just an id. Use `personId()` to get the id either way. */
+  author: string | UserProfile;
   text?: string;
   score?: number;
   vote?: number;
   image?: string;
-  public: boolean;
+  public: WireBoolean;
   created: Timestamp;
-  viewed: boolean;
+  viewed: WireBoolean;
   viewCount?: number;
   otherUpvotes?: number;
   poll?: StoryPoll;
-  video?: string;
+  /** `1` when there is a video to download, see `getStoryMedia()`. */
+  video?: string | number;
   musicId?: string;
   songLink?: string;
   musicVolume?: number;
   originalVolume?: number;
   mentions?: UserMention[];
-  collaborators?: string[];
+  collaborators?: Array<string | UserProfile>;
+  /** The original story, when this one is a reshare. */
+  embed?: StoryEmbed | null;
 }
 
 /** FD#497 / FD#499 */
@@ -183,39 +204,45 @@ export interface MeetupEvent {
   going?: number | boolean | string;
   host?: string | UserProfile;
   attendees?: Array<string | UserProfile>;
-  image?: string;
+  /** `1` when there is a cover, served by `GET /events/{id}/photo`. */
+  image?: string | number;
   visibility?: EventVisibility | string;
   invitees?: Array<string | UserProfile>;
-  invited?: boolean;
-  latitude?: number;
-  longitude?: number;
+  invited?: WireBoolean;
+  latitude?: number | null;
+  longitude?: number | null;
   revision?: number;
   coverRevision?: number;
 }
 
 /** FD#250 / FD#260 */
 export interface NotificationItem {
-  id: string;
+  id: string | number;
+  /** Seen live: "rsvp", "request", "accepted", "message". */
   kind: string;
-  actor?: string | UserProfile;
-  name?: string;
+  /** Live replies send the id; the name and photo revision are in `name` and `revision`. Null for some RSVPs. */
+  actor?: string | UserProfile | null;
+  name?: string | null;
   created: Timestamp;
-  seen: boolean;
-  roomID?: string;
-  eventID?: string;
-  eventTitle?: string;
-  seq?: number;
-  preview?: string;
-  revision?: number;
-  opened?: boolean;
-  invited?: boolean;
+  seen: WireBoolean;
+  roomID?: string | null;
+  eventID?: string | null;
+  eventTitle?: string | null;
+  seq?: number | null;
+  preview?: string | null;
+  revision?: string | number | null;
+  opened?: WireBoolean;
+  invited?: WireBoolean | null;
   responseCount?: number;
 }
+
+export type NotificationSkip = number | Array<string | number>;
 
 /** FD#257 / FD#263 */
 export interface NotificationCursor {
   before?: string | number;
-  skip?: number;
+  /** Live replies send a list. Pass it back unchanged. */
+  skip?: NotificationSkip;
 }
 
 /** FD#258 / FD#262 */
@@ -229,6 +256,11 @@ export interface NotificationsHistoryResponse {
 export interface BlastStatus {
   nextAvailable?: Timestamp;
   muted?: boolean;
+}
+
+export interface ChatActivitySettings {
+  typing?: boolean;
+  receipts?: boolean;
 }
 
 /** FD#444 / FD#465 */
@@ -256,10 +288,16 @@ export interface AppState {
   chatVideos?: boolean;
   groupDetails?: boolean;
   publicGroups?: boolean;
-  chatActivity?: boolean;
+  chatActivity?: ChatActivitySettings | boolean;
   messageControls?: boolean;
   lastAttended?: boolean;
   musicEnabled?: boolean;
+  accountVerified?: boolean;
+  chatPins?: boolean;
+  collaborationInvites?: boolean;
+  conversationSettings?: boolean;
+  messageEditing?: boolean;
+  storyReshares?: boolean;
 }
 
 /** FD#324 / FD#336 */
@@ -351,6 +389,7 @@ export interface StoryPollInput {
 
 export interface CreateStoryOptions {
   photo?: string;
+  /** Words of the story. The server requires this field, so it is sent as an empty string when omitted. */
   text?: string;
   isPublic?: boolean;
   clientID?: string;
@@ -475,4 +514,9 @@ export interface StoryMedia {
 export interface GetStoryMediaOptions {
   /** Return the still image from GET /stories/{id}, even for a video story. */
   thumbnailOnly?: boolean;
+}
+
+/** The id of someone the API sent either as an id or as a profile. */
+export function personId(person: string | UserProfile): string {
+  return typeof person === "string" ? person : person.id;
 }

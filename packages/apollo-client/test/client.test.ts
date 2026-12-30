@@ -5,8 +5,10 @@ import {
   ApolloApiError,
   ApolloClient,
   DEFAULT_APOLLO_BASE_URL,
+  personId,
   type AppState,
   type FetchLike,
+  type Story,
 } from "../src/index.js";
 
 interface RecordedRequest {
@@ -264,6 +266,31 @@ describe("ApolloClient (offline mocked fetch)", () => {
     assert.equal(res.more, true);
   });
 
+  it("sends a live notifications cursor back unchanged", async () => {
+    const cursor = { before: 1766000000, skip: ["n-1", "n-2"] };
+    const { fetch, calls } = createMockFetch(() => ({ body: { items: [], more: true, cursor } }));
+    const client = new ApolloClient({ token: "tok-123", fetch });
+
+    const first = await client.listNotifications();
+    await client.listNotifications({ before: first.cursor?.before, skip: first.cursor?.skip });
+
+    assert.deepEqual(JSON.parse(calls[1]?.body ?? "{}"), cursor);
+  });
+
+  it("types the live story shape and reads an author's id either way", async () => {
+    const story: Story = {
+      id: "st-2",
+      author: { id: "u-9", name: "Kai", username: "kai", verified: true },
+      public: 1,
+      created: 1766000000,
+      viewed: 0,
+      video: 0,
+      embed: { id: "st-1", author: { id: "u-2", name: "Alex", username: "alex" }, image: 1, video: 0, text: "hi" },
+    };
+    assert.equal(personId(story.author), "u-9");
+    assert.equal(personId("u-2"), "u-2");
+  });
+
   it("throws ApolloApiError with parsed { error } message on HTTP failure", async () => {
     const { fetch } = createMockFetch(() => ({
       status: 401,
@@ -359,6 +386,19 @@ describe("ApolloClient Phase 2 mutating methods (offline mocked fetch)", () => {
     assert.equal(calls[1]?.method, "POST");
     assert.equal(calls[1]?.url, `${DEFAULT_APOLLO_BASE_URL}/stories/st-new`);
     assert.deepEqual(JSON.parse(calls[1]?.body ?? "{}"), { action: "delete" });
+  });
+
+  it("createStory sends an empty text for a photo without words, because the server requires the field", async () => {
+    const { fetch, calls } = createMockFetch(() => ({ body: { id: "st-photo", mentions: [], isPublic: false } }));
+    const client = new ApolloClient({ token: "tok-123", fetch });
+
+    await client.createStory({ photo: "AAAA", clientID: "cid-photo" });
+    assert.deepEqual(JSON.parse(calls[0]?.body ?? "{}"), {
+      public: false,
+      clientID: "cid-photo",
+      photo: "AAAA",
+      text: "",
+    });
   });
 
   it("addFriend, acceptFriend, declineFriend, cancelFriend send POST /links with request/accept/remove", async () => {

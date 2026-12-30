@@ -22,6 +22,7 @@ import type {
   NoteVote,
   SetNoteResponse,
   VoteNoteResponse,
+  NotificationSkip,
   NotificationsHistoryResponse,
   OkResponse,
   PollStateResult,
@@ -65,7 +66,7 @@ export interface GetRoomHistoryOptions {
 export interface ListNotificationsOptions {
   newFirst?: boolean;
   before?: string | number;
-  skip?: number;
+  skip?: NotificationSkip;
 }
 
 export interface DiscoverUsersOptions {
@@ -464,7 +465,7 @@ export class ApolloClient {
 
   /**
    * POST /stories — publish a photo and/or text story.
-   * Verified live: accepts base64 JPEG under `photo`, optional `text`, `public` boolean, and `clientID`.
+   * Verified live: accepts base64 JPEG under `photo`, `text` (sent as an empty string when omitted), `public` boolean, and `clientID`.
    */
   async createStory(options: CreateStoryOptions): Promise<CreateStoryResponse> {
     if (!options.photo && !options.text && !options.poll) {
@@ -478,7 +479,8 @@ export class ApolloClient {
       clientID: options.clientID ?? crypto.randomUUID(),
     };
     if (options.photo !== undefined) body.photo = options.photo;
-    if (options.text !== undefined) body.text = options.text;
+    // Required even without words: when it is missing the server answers 400 "Check text.".
+    body.text = options.text ?? "";
     if (options.overlayText !== undefined) body.overlayText = options.overlayText;
     if (options.notifyTags !== undefined) body.notifyTags = options.notifyTags;
 
