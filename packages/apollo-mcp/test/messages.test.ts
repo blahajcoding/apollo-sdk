@@ -46,7 +46,7 @@ describe("apollo-mcp story replies, edits, typing, activity (offline mocked fetc
     }
     const reply = await all.get("apollo_reply_to_story")!.cb({ roomId: "ROOM", storyId: "STORY", text: "hi", clientID: "c" });
     assert.match(reply.content[0]!.text, /"seq": 9/);
-    await all.get("apollo_edit_message")!.cb({ messageSeq: 9, text: "[test] edited" });
+    await all.get("apollo_edit_message")!.cb({ messageSeq: 9, text: "[test] edited", revision: 0, clientID: "11111111-1111-4111-8111-111111111111" });
     await all.get("apollo_set_typing")!.cb({ roomId: "room", active: true, nonce: "n", after: 9 });
     await all.get("apollo_mark_story_viewed")!.cb({ storyId: "story" });
     await ro.get("apollo_get_chat_activity")!.cb({ roomId: "room" });
@@ -56,10 +56,40 @@ describe("apollo-mcp story replies, edits, typing, activity (offline mocked fetc
       path: "/rooms/room/story",
       body: { text: "hi", clientID: "c", storyReply: "story", requestReceipts: true, autoRead: false },
     });
-    assert.deepEqual(calls[1], { method: "POST", path: "/messages/9/edit", body: { text: "[test] edited" } });
+    assert.deepEqual(calls[1], { method: "POST", path: "/messages/9/edit", body: { clientID: "11111111-1111-4111-8111-111111111111", revision: 0, text: "[test] edited" } });
     assert.deepEqual(calls[2], { method: "POST", path: "/rooms/room/typing", body: { active: true, nonce: "n", after: 9 } });
     assert.deepEqual(calls[3], { method: "POST", path: "/stories/story/view", body: {} });
     assert.deepEqual(calls[4], { method: "GET", path: "/rooms/room/activity" });
     assert.deepEqual(calls[5], { method: "POST", path: "/stories/story/detail", body: { message: 9 } });
+  });
+
+  it("lets the edit tool look up the current revision automatically", async () => {
+    const edits: unknown[] = [];
+    const client = new ApolloClient({
+      token: "tok",
+      fetch: async (input, init) => {
+        const path = new URL(String(input)).pathname;
+        if (path === "/state") {
+          return new Response(JSON.stringify({ rooms: [{ id: "room", revision: 12, messages: [{ seq: 9, editCount: 1 }] }] }));
+        }
+        edits.push({ path, body: JSON.parse(String(init?.body)) });
+        return new Response(JSON.stringify({ ok: true, seq: 9, revision: 2, replayed: false }));
+      },
+    });
+    const tools = new Map<string, Tool>();
+    const server = {
+      tool(name: string, _d: string, _s: unknown, annotations: Tool["annotations"], cb: Tool["cb"]) {
+        tools.set(name, { annotations, cb });
+      },
+    } as unknown as McpServer;
+    registerApolloTools(server, client);
+    const result = await tools.get("apollo_edit_message")!.cb({ messageSeq: 9, text: "[test] again", roomId: "room" });
+    assert.equal(result.isError, undefined);
+    assert.deepEqual(JSON.parse(result.content[0]!.text), { messageSeq: 9, ok: true, seq: 9, revision: 2, replayed: false });
+    const sent = edits[0] as { path: string; body: { clientID: string; revision: number; text: string } };
+    assert.equal(sent.path, "/messages/9/edit");
+    assert.equal(sent.body.revision, 1);
+    assert.equal(sent.body.text, "[test] again");
+    assert.match(sent.body.clientID, /^[0-9a-f-]{36}$/);
   });
 });

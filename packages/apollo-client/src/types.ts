@@ -80,6 +80,8 @@ export interface Message {
   needsDelivery?: boolean;
   needsRead?: boolean;
   unsent?: boolean;
+  /** Number of edits. Equals the message's current edit revision. Absent on an unedited message (revision 0). */
+  editCount?: number;
   reply?: MessageQuote;
 }
 

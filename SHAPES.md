@@ -620,11 +620,14 @@ The capture contains 26 requests and 7 distinct endpoints:
 - A nonexistent room returns 404 `{ "error": "Chat unavailable." }`. An empty body returns 400 `{ "error": "Choose a story and enter a reply." }`.
 - `POST /stories/{id}/response` is the collaboration accept/decline route, not a story reply.
 
-### 54. `POST /messages/{seq}/edit` (`apollo_edit_message`) — route found, body unverified
-- Not present in the capture, and not present in the decompiled 1.0.2 build 17. Found by probing with nonexistent message ids.
-- `POST /messages/0/edit` returns 404 `{ "error": "Message unavailable." }`, the same as the known `/messages/{seq}/reaction` and `/messages/{seq}/unsend` routes for a missing message. `POST /messages/{uuid}/edit`, `/edited`, `/update`, `PATCH /messages/{seq}`, and `PUT /messages/{seq}` return 404 `{ "error": "Not found." }`.
-- The SDK sends `{ "text": "<new text>" }`.
-- Live: one edit of nib's own test message seq 3062 in the nib↔juni DM returned 400 `{ "error": "Check the edit request." }`. The message text stayed `[test] edit me`. The accepted body is unknown, so editing is unverified.
+### 54. `POST /messages/{seq}/edit` (`apollo_edit_message`) — verified live
+- **Body:** `{ "clientID": "<uuid>", "revision": 0, "text": "<new text>" }`. `clientID` is a fresh UUID for each edit; reuse it with the same revision to retry an edit.
+- **Response:** `{ "ok": true, "seq": 3062, "revision": 1, "replayed": false }`.
+- `revision` is the message's current edit revision. An unedited message is `0`.
+- Both `GET /state` and `POST /rooms/{roomId}/history` expose the message's edit revision as `editCount` after it has been edited. Unedited messages have no `editCount`. Messages do not have a `revision` field; the `revision` on the room and on the history response counts changes to the whole room.
+- If the caller omits `revision`, the SDK reads `editCount` from `/state`, then from room history with `{ "before": <seq + 1> }` if the message is not in `/state`. If neither exposes it, the SDK sends `0`.
+- Sending only `{ "text": ... }` returns 400 `{ "error": "Check the edit request." }`. A nonexistent message returns 404 `{ "error": "Message unavailable." }`.
+- Live: nib edited its own message seq 3062 in the nib↔juni DM from `[test] edit me` to `[test] edited by nib`, using the automatically chosen revision `0`. The server returned 200 `{ "ok": true, "seq": 3062, "revision": 1, "replayed": false }`, and room history then showed the new text and `editCount: 1`. This matches the iOS request captured for another message.
 
 ### 55. `GET /rooms/{roomId}/activity` (`apollo_get_chat_activity`) — verified live
 - **Response:** `{ "latest": 3062, "typing": {}, "revision": 7, "pulse": 1, "seq": 3062, "statuses": { "<user-id>": 0 } }`.

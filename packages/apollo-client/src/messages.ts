@@ -1,12 +1,12 @@
 import crypto from "node:crypto";
-import { isRecord, type ApolloHttpTransport } from "./http.js";
+import { ApolloApiError, isRecord, type ApolloHttpTransport } from "./http.js";
 
 /**
  * Story replies, message editing, typing, chat activity, and story detail/view.
  *
  * Routes:
  * - POST /rooms/{roomId}/story        { text, clientID, storyReply, requestReceipts, autoRead } -> { ok, seq }
- * - POST /messages/{seq}/edit         { text } -> (see SHAPES.md)
+ * - POST /messages/{seq}/edit         { clientID, revision, text } -> { ok, seq, revision, replayed }
  * - POST /rooms/{roomId}/typing       { active, nonce, after? } -> { ok }
  * - GET  /rooms/{roomId}/activity     -> { latest, typing, revision, pulse, seq, statuses }
  * - POST /stories/{storyId}/detail    { message? } -> { story }
@@ -117,15 +117,147 @@ export async function replyToStory(
   return (await postRecord(t, path, body)) as SendResult;
 }
 
-/** POST /messages/{seq}/edit { text } — replace the text of a message you sent. */
+export interface EditMessageOptions {
+  /** Current edit revision of the message: 0 if it has never been edited. Looked up from /state or room history when omitted. */
+  revision?: number;
+  /** Idempotency UUID. A fresh UUID is generated for each edit. To retry an edit, pass the same clientID (and revision). */
+  clientID?: string;
+  /** Optional room containing the message, used only to look up its current revision. */
+  roomId?: string;
+}
+
+export interface EditMessageResponse {
+  ok: boolean;
+  seq: number;
+  revision: number;
+  replayed: boolean;
+}
+
+function isRevision(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function findMessage(messages: unknown, seq: number): Record<string, unknown> | undefined {
+  if (!Array.isArray(messages)) return undefined;
+  return messages.find((m): m is Record<string, unknown> => isRecord(m) && Number(m.seq) === seq);
+}
+
+interface RevisionLookup {
+  revision: number;
+  source: string;
+}
+
+async function lookupRevision(t: ApolloHttpTransport, seq: number, roomId?: string): Promise<RevisionLookup> {
+  const state = await t.request<unknown>({
+    method: "GET",
+    path: "/state",
+    ...(roomId ? { headers: { "X-Huddle-Room": roomId } } : {}),
+  });
+  const rooms = isRecord(state.data) && Array.isArray(state.data.rooms) ? state.data.rooms.filter(isRecord) : [];
+  const candidates = roomId
+    ? rooms.filter((r) => typeof r.id === "string" && r.id.toLowerCase() === roomId)
+    : rooms;
+
+  let found: Record<string, unknown> | undefined;
+  let source = "";
+  for (const room of candidates) {
+    found = findMessage(room.messages, seq);
+    if (found) {
+      source = "GET /state";
+      break;
+    }
+  }
+
+  // Older messages may no longer be included in /state. History returns messages before the given seq.
+  if (!found) {
+    const historyRooms = roomId
+      ? [roomId]
+      : candidates
+          .filter((r) => typeof r.id === "string" && r.hasEarlier !== false)
+          .map((r) => String(r.id));
+    for (const id of historyRooms) {
+      let history;
+      try {
+        history = await t.request<unknown>({
+          method: "POST",
+          path: "/rooms/" + encodeURIComponent(id.toLowerCase()) + "/history",
+          body: { before: seq + 1 },
+        });
+      } catch (err) {
+        if (!roomId && err instanceof ApolloApiError && (err.status === 403 || err.status === 404)) continue;
+        throw err;
+      }
+      if (isRecord(history.data)) found = findMessage(history.data.messages, seq);
+      if (found) {
+        source = "room history";
+        break;
+      }
+    }
+  }
+
+  if (found) {
+    // Edited messages expose editCount, which equals the revision returned by the last edit.
+    // Only message-level fields are used: room.revision and history.revision count changes to the whole room.
+    if (isRevision(found.editCount)) return { revision: found.editCount, source: source + " (editCount)" };
+    if (isRevision(found.revision)) return { revision: found.revision, source: source + " (revision)" };
+    return { revision: 0, source: "default 0, because the message has no edit revision in " + source };
+  }
+  return { revision: 0, source: "default 0, because the message was not found in /state or room history" };
+}
+
+/** POST /messages/{seq}/edit { clientID, revision, text } — replace the text of a message you sent. */
 export async function editMessage(
   t: ApolloHttpTransport,
   messageSeq: number | string,
   text: string,
-): Promise<Record<string, unknown>> {
+  options: EditMessageOptions = {},
+): Promise<EditMessageResponse> {
   if (typeof text !== "string" || !text.trim()) throw new Error("editMessage requires non-empty text.");
-  const path = "/messages/" + validSeq(messageSeq, "messageSeq") + "/edit";
-  return postRecord(t, path, { text });
+  const seq = validSeq(messageSeq, "messageSeq");
+  if (options.revision !== undefined && !isRevision(options.revision)) {
+    throw new Error("revision must be a non-negative integer (0 for an unedited message).");
+  }
+  if (options.clientID !== undefined && (typeof options.clientID !== "string" || !options.clientID.trim())) {
+    throw new Error("clientID must be a non-empty UUID.");
+  }
+  const roomId = options.roomId !== undefined ? validId(options.roomId, "roomId") : undefined;
+  const path = "/messages/" + seq + "/edit";
+  const lookup: RevisionLookup =
+    options.revision !== undefined
+      ? { revision: options.revision, source: "caller-supplied revision" }
+      : await lookupRevision(t, Number(seq), roomId);
+  const body = {
+    clientID: options.clientID ?? crypto.randomUUID(),
+    revision: lookup.revision,
+    text,
+  };
+  try {
+    return (await postRecord(t, path, body)) as unknown as EditMessageResponse;
+  } catch (err) {
+    if (
+      err instanceof ApolloApiError &&
+      (err.status === 409 ||
+        err.status === 412 ||
+        ((err.status === 400 || err.status === 422) &&
+          /revision|stale|conflict|changed|check the edit request/i.test(err.apiMessage ?? "")))
+    ) {
+      const explanation =
+        (err.apiMessage ?? err.message) +
+        " Sent revision " + lookup.revision + " (" + lookup.source + ")." +
+        " revision must be the message's current edit revision: 0 for an unedited message, otherwise the message's editCount" +
+        " from /state or room history, or the revision returned by the previous edit." +
+        " Do not use the room's revision. To retry the same edit, reuse its clientID and original revision.";
+      const wrapped = new ApolloApiError({
+        status: err.status,
+        path: err.path,
+        apiMessage: explanation,
+        body: err.body,
+      });
+      wrapped.cause = err;
+      throw wrapped;
+    }
+    throw err;
+  }
 }
 
 /** POST /rooms/{roomId}/typing { active, nonce, after? } — show or hide the typing indicator. */

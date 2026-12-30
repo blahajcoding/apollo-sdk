@@ -20,7 +20,7 @@ describe("ApolloClient story replies, edits, typing, activity (offline mocked fe
     };
     const client = new ApolloClient({ token: "tok", fetch });
     assert.deepEqual(await client.replyToStory(room.toUpperCase(), story.toUpperCase(), { text: "hi", clientID: "c1" }), { ok: true, seq: 2957 });
-    await client.editMessage(2957, "[test] edited");
+    await client.editMessage(2957, "[test] edited", { revision: 0, clientID: "11111111-1111-4111-8111-111111111111" });
     const typing = await client.setTyping(room, { active: true, nonce: "N1", after: 2957 });
     assert.equal(typing.nonce, "N1");
     await client.setTyping(room, { active: false, nonce: "N1" });
@@ -34,7 +34,7 @@ describe("ApolloClient story replies, edits, typing, activity (offline mocked fe
       path: `/rooms/${room}/story`,
       body: { text: "hi", clientID: "c1", storyReply: story, requestReceipts: true, autoRead: false },
     });
-    assert.deepEqual(calls[1], { method: "POST", path: "/messages/2957/edit", body: { text: "[test] edited" } });
+    assert.deepEqual(calls[1], { method: "POST", path: "/messages/2957/edit", body: { clientID: "11111111-1111-4111-8111-111111111111", revision: 0, text: "[test] edited" } });
     assert.deepEqual(calls[2], { method: "POST", path: `/rooms/${room}/typing`, body: { active: true, nonce: "N1", after: 2957 } });
     assert.deepEqual(calls[3], { method: "POST", path: `/rooms/${room}/typing`, body: { active: false, nonce: "N1" } });
     assert.deepEqual(calls[4], { method: "GET", path: `/rooms/${room}/activity` });

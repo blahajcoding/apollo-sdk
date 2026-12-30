@@ -47,6 +47,8 @@ export type {
 } from "./conversations.js";
 
 export type {
+  EditMessageOptions,
+  EditMessageResponse,
   SendResult,
   ReplyToStoryOptions,
   SetTypingOptions,

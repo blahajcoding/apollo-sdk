@@ -14,6 +14,8 @@ import type {
 } from "./conversations.js";
 import type {
   ChatActivity,
+  EditMessageOptions,
+  EditMessageResponse,
   ReplyToStoryOptions,
   SendResult,
   SetTypingOptions,
@@ -381,9 +383,9 @@ export class ApolloClient {
     return messages.replyToStory(this.transport, roomId, storyId, options);
   }
 
-  /** POST /messages/{seq}/edit { text } — edit the text of a message you sent. */
-  async editMessage(messageSeq: number | string, text: string): Promise<Record<string, unknown>> {
-    return messages.editMessage(this.transport, messageSeq, text);
+  /** POST /messages/{seq}/edit { clientID, revision, text } — edit the text of a message you sent. */
+  async editMessage(messageSeq: number | string, text: string, options: EditMessageOptions = {}): Promise<EditMessageResponse> {
+    return messages.editMessage(this.transport, messageSeq, text, options);
   }
 
   /** POST /rooms/{roomId}/typing — show (active true) or hide (active false) the typing indicator. */

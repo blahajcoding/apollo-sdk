@@ -1125,13 +1125,24 @@ export function registerApolloMutatingTools(server: McpServer, client: ApolloCli
 
   server.tool(
     "apollo_edit_message",
-    "Edit the text of a message you sent (POST /messages/{seq}/edit { text }). Returns the server response.",
+    "Edit the text of a message you sent (POST /messages/{seq}/edit { clientID, revision, text }). If revision is omitted, it is read from the message's editCount in /state or room history, or defaults to 0. Returns { ok, seq, revision, replayed }.",
     {
       messageSeq: z.union([z.number().int().positive(), z.string().regex(/^\d+$/)]).describe("Seq of your message to edit."),
       text: z.string().min(1).describe("New message text."),
+      revision: z.number().int().nonnegative().optional().describe("Current edit revision of the message: 0 if unedited, otherwise the message's editCount or the revision returned by the previous edit. Not the room revision. Looked up automatically when omitted."),
+      clientID: z.string().uuid().optional().describe("Optional idempotency UUID. A fresh UUID is generated for each edit. To retry an edit, reuse the same clientID and revision."),
+      roomId: z.string().min(1).optional().describe("Optional room UUID containing the message. Narrows the revision lookup."),
     },
     writeAnnotations,
-    async ({ messageSeq, text }) => storyToolResult(async () => ({ messageSeq, ...(await client.editMessage(messageSeq, text)) })),
+    async ({ messageSeq, text, revision, clientID, roomId }) =>
+      storyToolResult(async () => ({
+        messageSeq,
+        ...(await client.editMessage(messageSeq, text, {
+          ...(revision !== undefined ? { revision } : {}),
+          ...(clientID !== undefined ? { clientID } : {}),
+          ...(roomId !== undefined ? { roomId } : {}),
+        })),
+      })),
   );
 
   server.tool(
