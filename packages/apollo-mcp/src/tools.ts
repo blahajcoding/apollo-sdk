@@ -16,6 +16,8 @@ export const PHASE1_READ_ONLY_TOOL_NAMES = [
   "apollo_list_notes",
   "apollo_get_story_media",
   "apollo_get_privacy",
+  "apollo_get_story_collaborators",
+  "apollo_get_story_share_recipients",
 ] as const;
 
 export const PHASE2_MUTATING_TOOL_NAMES = [
@@ -37,6 +39,11 @@ export const PHASE2_MUTATING_TOOL_NAMES = [
   "apollo_set_privacy",
   "apollo_set_chat_preferences",
   "apollo_set_blasts_muted",
+  "apollo_invite_story_collaborators",
+  "apollo_remove_story_collaborator",
+  "apollo_accept_story_collaboration",
+  "apollo_hide_story_collaboration",
+  "apollo_send_story",
 ] as const;
 
 export const PHASE3_EVENT_TOOL_NAMES = [
@@ -78,6 +85,14 @@ async function resolveUserId(
 async function readFileAsBase64(filePath: string): Promise<string> {
   const bytes = await fs.readFile(filePath);
   return bytes.toString("base64");
+}
+
+async function storyToolResult(action: () => Promise<unknown>) {
+  try {
+    return jsonResult(await action());
+  } catch (err) {
+    return { isError: true, content: [{ type: "text" as const, text: err instanceof Error ? err.message : String(err) }] };
+  }
 }
 
 /**
@@ -380,6 +395,21 @@ export function registerApolloReadTools(server: McpServer, client: ApolloClient)
         blastsMuted: state.blast?.muted ?? null,
       });
     },
+  );
+  server.tool(
+    "apollo_get_story_collaborators",
+    "List friends who can be invited to collaborate on your Apollo Social story, and the collaboration invitations already sent. Accepted collaborators are in the story's collaborators field.",
+    { storyId: z.string().min(1).describe("Your story UUID.") },
+    readOnlyAnnotations,
+    async ({ storyId }) => storyToolResult(() => client.getStoryCollaborators(storyId)),
+  );
+
+  server.tool(
+    "apollo_get_story_share_recipients",
+    "List friends an Apollo Social story can be sent to, and the friends it has already been sent to.",
+    { storyId: z.string().min(1).describe("Story UUID.") },
+    readOnlyAnnotations,
+    async ({ storyId }) => storyToolResult(() => client.getStoryShareRecipients(storyId)),
   );
 }
 
@@ -788,6 +818,55 @@ export function registerApolloMutatingTools(server: McpServer, client: ApolloCli
         return { isError: true, content: [{ type: "text" as const, text: err instanceof Error ? err.message : String(err) }] };
       }
     },
+  );
+
+  server.tool(
+    "apollo_invite_story_collaborators",
+    "Invite specific friends to collaborate on one of your existing Apollo Social stories. Sends each friend a chat message. Only invite friends who can see the original story; this does not change its audience. Up to 10 invitations per story.",
+    {
+      storyId: z.string().min(1).describe("Your story UUID."),
+      userIds: z.array(z.string().min(1)).min(1).max(10).describe("User IDs from apollo_get_story_collaborators or apollo_find_user."),
+    },
+    writeAnnotations,
+    async ({ storyId, userIds }) => storyToolResult(() => client.inviteStoryCollaborators(storyId, userIds)),
+  );
+
+  server.tool(
+    "apollo_remove_story_collaborator",
+    "Withdraw a collaboration invitation or remove a collaborator from your Apollo Social story. The original chat message remains; unsend it separately with apollo_unsend_message if needed.",
+    {
+      storyId: z.string().min(1).describe("Your story UUID."),
+      userId: z.string().min(1).describe("User ID of the invited friend or collaborator."),
+    },
+    destructiveAnnotations,
+    async ({ storyId, userId }) => storyToolResult(() => client.removeStoryCollaborator(storyId, userId)),
+  );
+
+  server.tool(
+    "apollo_accept_story_collaboration",
+    "Accept a collaboration invitation received in chat and show the story on your profile. Use the story ID from the chat message's storyCard. Not verified live.",
+    { storyId: z.string().min(1).describe("Story UUID from the invitation's storyCard.id.") },
+    writeAnnotations,
+    async ({ storyId }) => storyToolResult(() => client.acceptStoryCollaboration(storyId)),
+  );
+
+  server.tool(
+    "apollo_hide_story_collaboration",
+    "Remove a collaborative Apollo Social story from your profile. Not verified live.",
+    { storyId: z.string().min(1).describe("Collaborative story UUID.") },
+    destructiveAnnotations,
+    async ({ storyId }) => storyToolResult(() => client.hideStoryCollaboration(storyId)),
+  );
+
+  server.tool(
+    "apollo_send_story",
+    "Send an existing Apollo Social story to specific friends as separate chat messages. This does not invite them to collaborate or change the story's audience.",
+    {
+      storyId: z.string().min(1).describe("Story UUID."),
+      userIds: z.array(z.string().min(1)).min(1).describe("User IDs from apollo_get_story_share_recipients or apollo_find_user."),
+    },
+    writeAnnotations,
+    async ({ storyId, userIds }) => storyToolResult(() => client.sendStory(storyId, userIds)),
   );
 
   server.tool(

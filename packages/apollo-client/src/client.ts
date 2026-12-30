@@ -1,5 +1,13 @@
 import { parseAppleMusicSongLink } from "./song-links.js";
 import crypto from "node:crypto";
+import {
+  listRecipients,
+  respondToCollaboration,
+  sendToRecipients,
+  type StoryCollaborators,
+  type StoryCollaborationResponse,
+  type StoryShareRecipients,
+} from "./collaborations.js";
 import { toStoryMedia } from "./media.js";
 import {
   parseChatPreferences,
@@ -652,7 +660,10 @@ export class ApolloClient {
     return data as unknown as StoryPollResult;
   }
 
-  /** POST /stories/{storyId} — delete one of your published stories ({ action: "delete" }). */
+  /**
+   * POST /stories/{storyId} — delete one of your published stories ({ action: "delete" }).
+   * Deleting a story leaves invitation and share messages in chat, where they show as unavailable.
+   */
   async deleteStory(storyId: string): Promise<OkResponse> {
     const normalizedId = encodeURIComponent(storyId);
     const res = await this.transport.request<OkResponse>({
@@ -684,6 +695,44 @@ export class ApolloClient {
     }
     const res = await this.transport.requestBinary(path);
     return toStoryMedia(res.data, res.contentType);
+  }
+
+  /** List friends eligible for collaboration invites and the invitations already sent. */
+  async getStoryCollaborators(storyId: string): Promise<StoryCollaborators> {
+    return (await listRecipients(this.transport, storyId, "invite")) as StoryCollaborators;
+  }
+
+  /** Invite friends to collaborate on an existing story. Sends a chat message to each friend. */
+  async inviteStoryCollaborators(storyId: string, userIds: string[]): Promise<StoryCollaborators> {
+    return (await sendToRecipients(this.transport, storyId, userIds, "invite")) as StoryCollaborators;
+  }
+
+  /**
+   * Revoke a collaboration invitation or remove a collaborator from your story.
+   * This does not remove the invitation message from the chat; use unsendMessage() for that.
+   */
+  async removeStoryCollaborator(storyId: string, userId: string): Promise<StoryCollaborationResponse> {
+    return respondToCollaboration(this.transport, storyId, "revoke", userId);
+  }
+
+  /** Accept a received collaboration invitation and show the story on your profile. Not verified live. */
+  async acceptStoryCollaboration(storyId: string): Promise<StoryCollaborationResponse> {
+    return respondToCollaboration(this.transport, storyId, "join");
+  }
+
+  /** Remove a collaborative story from your profile. Not verified live. */
+  async hideStoryCollaboration(storyId: string): Promise<StoryCollaborationResponse> {
+    return respondToCollaboration(this.transport, storyId, "hide");
+  }
+
+  /** List friends who can receive this story in chat and those it was already sent to. */
+  async getStoryShareRecipients(storyId: string): Promise<StoryShareRecipients> {
+    return listRecipients(this.transport, storyId, "share");
+  }
+
+  /** Send an existing story to specific friends as chat messages, without inviting them to collaborate. */
+  async sendStory(storyId: string, userIds: string[]): Promise<StoryShareRecipients> {
+    return sendToRecipients(this.transport, storyId, userIds, "share");
   }
 
   /** GET /stories/{storyId}/viewers — list users who viewed one of your stories. */

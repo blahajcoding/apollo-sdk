@@ -151,6 +151,7 @@ All Phase 2 endpoints below were recovered from `decompiled_all.c` and verified 
   ```
   Optional fields from decompile (`L1007180`–`L1007650`): `overlayText`, `notifyTags`, `poll`, `video`.
   `text` is required, also for a photo without words: send `""` then. Without the key the server returns `{"error":"Check text."}` (seen live 2026-12-30).
+  Collaboration invitations are sent separately after publishing; see section 34.
   *(Note: `POST /publish/stories` also exists for idempotent retryable uploads and requires `clientID`, returning `400 {"error":"Use a new post identifier."}` if missing.)*
 - **Response:** `{ "id": "<story-uuid>", "mentions": [], "created": 1798513754, "isPublic": false }`.
 
@@ -354,3 +355,118 @@ Seen in real `GET /state` and `POST /notifications/history` replies. They differ
 - Current value: `GET /state` → `blast.muted`.
 
 `apollo_get_privacy` reads all of these from `GET /state` and returns `profilePrivacy`, `chatActivity`, and `blastsMuted`.
+
+## Story collaborations and sending stories
+
+All requests below are `POST` with a JSON body. `{storyId}` is the story UUID; the SDK lowercases story and user IDs. Listing also uses `POST`: `GET /stories/{storyId}/recipients` returned HTTP 404 `{"error":"Not found."}`.
+
+`GET /state` → `collaborationInvites: true` is a feature flag, not a list of invitations.
+
+**Creating a story does not invite collaborators.** A live `POST /stories` request containing `"collaborators": ["<user-id>"]` returned 200 and created the story, but no collaborator appeared on it. Create the story first, then use the invitation request below.
+
+### 33. `POST /stories/{storyId}/recipients` — list collaboration invitees (`apollo_get_story_collaborators`) — Verified live
+- **Request:** `{"mode":"invite"}`
+- **Response:** 200
+  ```json
+  {
+    "recipients": ["<eligible-user-id>", "<another-user-id>"],
+    "sent": [],
+    "remaining": 10,
+    "isPublic": false
+  }
+  ```
+  `recipients` contains eligible user IDs (strings, not profile objects). `sent` contains user IDs with collaboration invitations. `remaining` is the number of invitations left; Apollo allows 10 per story.
+- `isPublic: false` means friends only. It is not an author-only audience.
+
+### 34. `POST /stories/{storyId}/share` — invite collaborators (`apollo_invite_story_collaborators`) — Verified live
+- **Request:**
+  ```json
+  { "mode": "invite", "recipients": ["<user-id>"] }
+  ```
+- **Response:** 200
+  ```json
+  { "recipients": ["<user-id>"], "sent": ["<user-id>"], "remaining": 9, "isPublic": false }
+  ```
+  In this response, `recipients` contained the users named in the request.
+- The invitation is sent as a chat message. While the invitation is pending, the author's story in `GET /state` does not gain a `collaborators` entry. Accepted collaborators appear in `stories[].collaborators` as profile objects, for example `{"id":"<user-id>","name":"...","username":"...","revision":"..."}`.
+- Both sides can find invitations in `GET /state` → `rooms[].messages[]`, or through `POST /rooms/{roomId}/history`.
+
+Sender's view (verified live):
+```json
+{
+  "seq": 2893,
+  "text": "Invited you to collaborate on a story",
+  "created": 1798596842,
+  "storyCard": { "kind": "tag", "id": "<story-id>", "status": "sent", "audience": "friends", "expires": 1798683241 },
+  "sender": "<author-id>",
+  "image": false,
+  "sent": true,
+  "mentions": []
+}
+```
+
+Invitee's view (verified live by reading an invitation received by @nib):
+```json
+{
+  "seq": 2892,
+  "text": "Invited you to collaborate on a story",
+  "created": 1798596827,
+  "storyCard": { "kind": "tag", "id": "<story-id>", "status": "pending", "audience": "public", "expires": 1798682094 },
+  "sender": "<author-id>",
+  "image": false,
+  "sent": false,
+  "mentions": []
+}
+```
+The invitee also receives a notification with `kind: "message"`, the `roomID` and `seq` of that message, and `preview: "Invited you to collaborate on a story"`. No separate collaboration-invitation list was found in `GET /state`.
+
+### 35. `POST /stories/{storyId}/response` — revoke, accept, or hide a collaboration
+| Sender | SDK | Request | Response | Status |
+|---|---|---|---|---|
+| Story author | `removeStoryCollaborator(storyId, userId)` | `{"action":"revoke","person":"<user-id>"}` | `{"status":"revoked"}` | Verified live for a pending invitation. The app uses the same action to remove an accepted collaborator; removing an accepted collaborator is **not verified live**. |
+| Invitee | `acceptStoryCollaboration(storyId)` | `{"action":"join"}` | Not observed live. The app then marks the card `"listed"`. | **Not verified live**; request taken from app analysis. |
+| Invitee | `hideStoryCollaboration(storyId)` | `{"action":"hide"}` | Not observed live. The app then marks the card `"hidden"`. | **Not verified live**; request taken from app analysis. |
+
+- After a successful revoke, the user was no longer in `sent` when listing with `{"mode":"invite"}`.
+- The app sends `join` for "Show on my profile" and `hide` for "Remove from profile" when the collaborative story is listed. No separate decline or leave action was found. It is unknown whether `hide` dismisses a pending invitation, so the SDK does not expose a decline method.
+- Use `message.storyCard.id` as `storyId` when responding to an invitation.
+
+#### Deleted stories and unavailable invitations
+Observed live on 2026-12-30:
+- **Deleting a story does not remove its collaboration invitation messages from chat, and neither does revoking an invitation.** The chat message keeps its text, but its `storyCard` becomes `{"kind":"tag"}` after the story is deleted. The recipient then sees "Story unavailable".
+- The affected test stories were created with `public: false`, and the invitation's `storyCard.audience` was `"friends"`. The recipient was a friend of the author and was listed as eligible. The unavailable cards observed here therefore came from messages left behind after the stories were deleted. Separately, Apollo describes eligible recipients as "Only friends who can see the original story and accept messages are listed."
+- After deletion, `POST /stories/{storyId}/recipients` returns HTTP 404 `{"error":"This story is no longer available."}`.
+- To clean up: revoke each invitation first with `{"action":"revoke","person":"<user-id>"}`, unsend each corresponding chat message with `POST /messages/{seq}/unsend` and body `{}` (`unsendMessage(seq)`), then delete the story. Unsending leaves a tombstone message with `text: "Message unsent"`, `unsent: true`, and no `storyCard`.
+
+### 36. `POST /stories/{storyId}/recipients` — list sharing recipients (`apollo_get_story_share_recipients`) — Verified live
+- **Request:** `{"mode":"share"}`
+- **Response:** 200
+  ```json
+  { "recipients": ["<eligible-user-id>", "<another-user-id>"], "sent": [], "isPublic": false }
+  ```
+  Unlike invite mode, share mode has **no** `remaining` field. `sent` lists friends the story has already been sent to, independently of collaboration invitations.
+
+### 37. `POST /stories/{storyId}/share` — send a story to friends (`apollo_send_story`) — Verified live
+- **Request:**
+  ```json
+  { "mode": "share", "recipients": ["<user-id>"] }
+  ```
+- **Response:** 200
+  ```json
+  { "recipients": ["<user-id>"], "sent": ["<user-id>"], "isPublic": false }
+  ```
+- Sends a chat message to each recipient:
+  ```json
+  {
+    "seq": 2902,
+    "text": "Shared a story",
+    "created": 1798597001,
+    "storyCard": { "kind": "share", "id": "<story-id>", "status": "sent", "audience": "friends", "expires": 1798683401 },
+    "sender": "<author-id>",
+    "image": false,
+    "sent": true,
+    "mentions": []
+  }
+  ```
+- Sharing does not create a collaboration invitation and does not change the story's audience. Both modes of this endpoint accept the fields `mode` and `recipients`; `"invite"` and `"share"` are values of `mode`, not separate body keys.
+- To remove a delivered share, unsend its chat message with `unsendMessage(seq)`.

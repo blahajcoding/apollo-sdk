@@ -1,3 +1,5 @@
+import type { MessageStoryCard } from "./collaborations.js";
+
 /**
  * Typed JSON models for Apollo Social (com.asherdipps.Friends.dev v1.0.2).
  * Recovered from Swift Codable field descriptors (SHAPES.md).
@@ -72,7 +74,8 @@ export interface Message {
   opened?: boolean;
   expired?: boolean;
   reactions?: MessageReaction[];
-  storyCard?: unknown;
+  /** A MessageStoryCard for collaboration invitations and shared stories. */
+  storyCard?: MessageStoryCard;
   receipts?: unknown;
   needsDelivery?: boolean;
   needsRead?: boolean;

@@ -16,3 +16,11 @@ export {
   type ChatPreferencesResponse,
   type BlastsMutedResponse,
 } from "./privacy.js";
+
+export type {
+  StoryCollaborators,
+  StoryCollaborationAction,
+  StoryCollaborationResponse,
+  StoryShareRecipients,
+  MessageStoryCard,
+} from "./collaborations.js";
