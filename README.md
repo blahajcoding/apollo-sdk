@@ -4,7 +4,7 @@ Unofficial TypeScript client SDK (`@blahajcoding/apollo-client`) and Model Conte
 
 > **Disclaimer:** This project is **unofficial** and was produced by reverse-engineering the Apollo Social iOS app. It is **not affiliated with, endorsed by, or supported by Apollo Social or its author**. The API is private and may change without notice.
 
-The MCP server supports both **stdio** and **Streamable HTTP** transports and exposes **89 tools** across reading, messaging, stories (including polls and Apple Music song mentions), notes, friends, events, profile, and bio.
+The MCP server supports both **stdio** and **Streamable HTTP** transports and exposes **90 tools** across reading, messaging, stories (including polls and Apple Music song mentions), notes, friends, events, profile, and bio.
 
 - API wire shapes: [SHAPES.md](./SHAPES.md)
 - Authentication (Google OAuth PKCE, session tokens, HTTP auth): [AUTH.md](./AUTH.md)
@@ -120,12 +120,12 @@ A group could not be created live with only @juni, because a group needs two oth
 
 ## MCP server
 
-89 tools:
+90 tools:
 
 | Area | Tools |
 |---|---|
 | Read | `apollo_get_me`, `apollo_list_chats`, `apollo_read_chat`, `apollo_list_stories`, `apollo_get_story_viewers`, `apollo_get_story_media`, `apollo_list_events`, `apollo_get_profile`, `apollo_find_user`, `apollo_list_notifications`, `apollo_list_notes`, `apollo_get_privacy`, `apollo_get_story_collaborators`, `apollo_get_story_share_recipients`, `apollo_preview_group_invite`, `apollo_get_group_invite_link`, `apollo_get_group_photo`, `apollo_list_blocked_users`, `apollo_get_chat_activity`, `apollo_get_story_detail`, `apollo_get_voice_message`, `apollo_get_video_message` |
-| Messaging | `apollo_send_voice_message`, `apollo_send_video_message`, `apollo_send_message`, `apollo_react_message`, `apollo_unsend_message`, `apollo_reply_to_story`, `apollo_edit_message`, `apollo_set_typing` |
+| Messaging | `apollo_send_voice_message`, `apollo_send_video_message`, `apollo_send_message`, `apollo_react_message`, `apollo_unsend_message`, `apollo_reply_to_story`, `apollo_reply_to_note`, `apollo_edit_message`, `apollo_set_typing` |
 | Stories | `apollo_create_story` (photo/text/video, optional poll, optional Apple Music `songLink`), `apollo_vote_poll`, `apollo_delete_story`, `apollo_invite_story_collaborators`, `apollo_remove_story_collaborator`, `apollo_accept_story_collaboration`, `apollo_hide_story_collaboration`, `apollo_send_story`, `apollo_mark_story_viewed` |
 | Notes | `apollo_set_note`, `apollo_vote_note`, `apollo_delete_note` |
 | Settings | `apollo_set_chat_preferences`, `apollo_set_blasts_muted` |

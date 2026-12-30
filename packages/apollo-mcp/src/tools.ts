@@ -76,6 +76,7 @@ export const PHASE2_MUTATING_TOOL_NAMES = [
   "apollo_block_user",
   "apollo_unblock_user",
   "apollo_reply_to_story",
+  "apollo_reply_to_note",
   "apollo_edit_message",
   "apollo_set_typing",
   "apollo_mark_story_viewed",
@@ -1270,6 +1271,20 @@ export function registerApolloMutatingTools(server: McpServer, client: ApolloCli
     writeAnnotations,
     async ({ roomId, storyId, text, clientID }) =>
       storyToolResult(() => client.replyToStory(roomId, storyId, { text, ...(clientID ? { clientID } : {}) })),
+  );
+
+  server.tool(
+    "apollo_reply_to_note",
+    "Reply to an Apollo note (POST /rooms/{roomId} { text, clientID, noteReply, requestReceipts: true, autoRead: false }). The delivered chat message has noteReply { id: noteId }. roomId must be the chat with the note's owner. Returns { ok, seq }.",
+    {
+      roomId: z.string().min(1).describe("Chat room UUID with the note owner, from apollo_list_chats."),
+      noteId: z.string().min(1).describe("Note UUID being replied to, from apollo_list_notes."),
+      text: z.string().min(1).describe("Reply text."),
+      clientID: z.string().min(1).optional().describe("Optional client idempotency UUID."),
+    },
+    writeAnnotations,
+    async ({ roomId, noteId, text, clientID }) =>
+      storyToolResult(() => client.replyToNote(roomId, noteId, { text, ...(clientID ? { clientID } : {}) })),
   );
 
   server.tool(

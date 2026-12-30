@@ -124,7 +124,8 @@ Every HTTP call site across `FUN_1005531d4` (JSON request), `FUN_100552fd0` (for
 
 | Feature / Route | Status | Client Method | MCP Tool | Verification |
 |---|---|---|---|---|
-| `POST /notes`, `DELETE /notes`, `POST /notes/{id}/vote` | **Supported** | `setNote`, `deleteNote`, `voteNote` | `apollo_set_note`, `apollo_delete_note`, `apollo_vote_note` | Verified live |
+| `POST /me/note` (`{ text }` to set, `{ remove }` to delete), `POST /notes/{id}/vote` | **Supported** | `setNote`, `deleteNote`, `voteNote` | `apollo_set_note`, `apollo_delete_note`, `apollo_vote_note` | Verified live |
+| `POST /rooms/{id}` (`noteReply`) | **Ported now** | `replyToNote` | `apollo_reply_to_note` | **Verified live** (seq 3476; received `noteReply.id`) |
 | `GET /profiles/{id}`, `POST /find`, `POST /discover` | **Supported** | `getProfile`, `findUser`, `discoverUsers` | `apollo_get_profile`, `apollo_find_user` | Verified live |
 | `POST /links` (request/accept/decline/cancel) | **Supported** | `addFriend`, `acceptFriend`, `declineFriend`, `cancelFriend` | `apollo_*_friend` | Verified live |
 | `POST /links` (`action: "remove"` — unfriend) | **Ported now** | `removeFriend` | `apollo_remove_friend` | Unit-tested; not probed live |

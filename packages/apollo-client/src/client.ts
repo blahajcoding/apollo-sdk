@@ -24,6 +24,7 @@ import type {
   EditMessageOptions,
   EditMessageResponse,
   ReplyToStoryOptions,
+  ReplyToNoteOptions,
   SendResult,
   SetTypingOptions,
   SetTypingResult,
@@ -400,6 +401,11 @@ export class ApolloClient {
    */
   async replyToStory(roomId: string, storyId: string, options: ReplyToStoryOptions): Promise<SendResult> {
     return messages.replyToStory(this.transport, roomId, storyId, options);
+  }
+
+  /** POST /rooms/{roomId} — reply to a note. The chat message gets noteReply { id: noteId }. */
+  async replyToNote(roomId: string, noteId: string, options: ReplyToNoteOptions): Promise<SendResult> {
+    return messages.replyToNote(this.transport, roomId, noteId, options);
   }
 
   /** POST /messages/{seq}/edit { clientID, revision, text } — edit the text of a message you sent. */

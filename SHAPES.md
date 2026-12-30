@@ -312,6 +312,24 @@ All Phase 2 endpoints below were recovered from `decompiled_all.c` and verified 
 - **Inferred, unverified:** `-1` (downvote) and `0` (clear vote). Both are accepted by the SDK and MCP, but only `1` is confirmed.
 - Voting on your own note returns `{"error":"That note is no longer available"}`.
 
+### `POST /rooms/{roomId}` (reply to a note — `replyToNote` / `apollo_reply_to_note`) — Verified live
+- **Body:** `{ "text": "...", "clientID": "<uuid>", "noteReply": "<note-id>", "requestReceipts": true, "autoRead": false }`.
+- Use the direct chat with the note's owner (`notes[].owner` from `GET /state`). Get the note ID from `notes[].id`.
+- **Response:** `{ "ok": true, "seq": <seq> }`.
+- **Received message:** both `GET /state` (`rooms[].messages[]`) and `POST /rooms/{roomId}/history` contain:
+  ```json
+  {
+    "seq": 3476,
+    "text": "[test] note reply from nib",
+    "noteReply": { "id": "<note-id>" }
+  }
+  ```
+  Recognize a note reply by the presence of `message.noteReply`. The request value is a string; the received value is an object containing only `id`. The message keeps the text as sent. Look up `noteReply.id` in the current `notes` array to display the original note; no `storyCard` is attached.
+- **Verified live (2026-12-30):** one reply from nib to juni's note produced seq 3476, and both reads returned the matching `noteReply.id`.
+- **Errors (bogus-ID probes):** a valid note UUID sent to a nonexistent room returns `404 {"error":"Chat unavailable."}`. A malformed or non-string `noteReply` returns `400 {"error":"Choose a note and enter a reply."}`. Empty text returns `400 {"error":"Check text."}`.
+- Notes do not use a separate route: `POST /rooms/{roomId}/note` and `POST /notes/{noteId}/reply` return `404 {"error":"Not found."}`. Sending a note-only reply body to `POST /rooms/{roomId}/story` returns `400 {"error":"Choose a note and enter a reply."}`.
+- **Unverified:** how the stored marker changes after the note expires or is deleted, and combining a note reply with media.
+
 ### `POST /me/note` (delete — `apollo_delete_note`) — Verified live
 - **Body:** `{"remove":"<noteId>"}`, where `noteId` is the ID of your own note.
 - **Response:** `{"ok":true}`. The note is cleared.

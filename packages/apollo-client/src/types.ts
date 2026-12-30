@@ -56,6 +56,12 @@ export interface MessageQuote {
   videoDuration?: number;
 }
 
+/** Note reference on a received chat message. The original note text is not included. */
+export interface MessageNoteReply {
+  /** ID of the note being replied to. */
+  id: string;
+}
+
 /** FD#448 / FD#459 */
 export interface Message {
   clientID?: string;
@@ -76,6 +82,8 @@ export interface Message {
   reactions?: MessageReaction[];
   /** A MessageStoryCard for collaboration invitations and shared stories. */
   storyCard?: MessageStoryCard;
+  /** Present when this message replies to a note. Match id against GET /state notes[].id. */
+  noteReply?: MessageNoteReply;
   receipts?: unknown;
   needsDelivery?: boolean;
   needsRead?: boolean;

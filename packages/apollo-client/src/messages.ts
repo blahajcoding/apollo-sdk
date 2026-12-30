@@ -6,6 +6,7 @@ import { ApolloApiError, isRecord, type ApolloHttpTransport } from "./http.js";
  *
  * Routes:
  * - POST /rooms/{roomId}/story        { text, clientID, storyReply, requestReceipts, autoRead } -> { ok, seq }
+ * - POST /rooms/{roomId}              { text, clientID, noteReply, requestReceipts, autoRead } -> { ok, seq }
  * - POST /messages/{seq}/edit         { clientID, revision, text } -> { ok, seq, revision, replayed }
  * - POST /rooms/{roomId}/typing       { active, nonce, after? } -> { ok }
  * - GET  /rooms/{roomId}/activity     -> { latest, typing, revision, pulse, seq, statuses }
@@ -111,6 +112,32 @@ export async function replyToStory(
     text: options.text,
     clientID: options.clientID ?? crypto.randomUUID(),
     storyReply: validId(storyId, "storyId"),
+    requestReceipts: options.requestReceipts ?? true,
+    autoRead: options.autoRead ?? false,
+  };
+  return (await postRecord(t, path, body)) as SendResult;
+}
+
+export type ReplyToNoteOptions = ReplyToStoryOptions;
+
+/**
+ * POST /rooms/{roomId} — reply to a note in the chat with its owner.
+ * The received message has noteReply { id: <noteId> }.
+ */
+export async function replyToNote(
+  t: ApolloHttpTransport,
+  roomId: string,
+  noteId: string,
+  options: ReplyToNoteOptions,
+): Promise<SendResult> {
+  if (!options || typeof options.text !== "string" || !options.text.trim()) {
+    throw new Error("replyToNote requires non-empty text.");
+  }
+  const path = "/rooms/" + encodeURIComponent(validId(roomId, "roomId"));
+  const body = {
+    text: options.text,
+    clientID: options.clientID ?? crypto.randomUUID(),
+    noteReply: validId(noteId, "noteId"),
     requestReceipts: options.requestReceipts ?? true,
     autoRead: options.autoRead ?? false,
   };

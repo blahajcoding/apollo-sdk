@@ -36,8 +36,8 @@ describe("apollo-mcp story replies, edits, typing, activity (offline mocked fetc
     };
     const ro = collect(true);
     const all = collect(false);
-    assert.equal(ALL_TOOL_NAMES.length, 89);
-    assert.equal(all.size, 89);
+    assert.equal(ALL_TOOL_NAMES.length, 90);
+    assert.equal(all.size, 90);
     assert.ok(ro.has("apollo_get_chat_activity"));
     assert.ok(ro.has("apollo_get_story_detail"));
     for (const name of ["apollo_reply_to_story", "apollo_edit_message", "apollo_set_typing", "apollo_mark_story_viewed"]) {

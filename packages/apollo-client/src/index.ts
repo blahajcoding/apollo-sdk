@@ -51,6 +51,7 @@ export type {
   EditMessageResponse,
   SendResult,
   ReplyToStoryOptions,
+  ReplyToNoteOptions,
   SetTypingOptions,
   SetTypingResult,
   ChatActivity,

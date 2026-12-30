@@ -111,7 +111,7 @@ import path from "node:path";
 import { ALL_TOOL_NAMES, PHASE2_MUTATING_TOOL_NAMES, registerApolloTools } from "../src/tools.js";
 
 describe("apollo-mcp Phase 2 full server (read + mutating)", () => {
-  it("registers all 89 tools (26 read-only + 59 Phase 2 + 4 Phase 3 event tools)", () => {
+  it("registers all 90 tools (26 read-only + 60 Phase 2 + 4 Phase 3 event tools)", () => {
     const registered: string[] = [];
     const fakeServer = {
       tool(name: string) {
@@ -123,8 +123,8 @@ describe("apollo-mcp Phase 2 full server (read + mutating)", () => {
     registerApolloTools(fakeServer, client);
 
     assert.deepEqual(registered, [...ALL_TOOL_NAMES]);
-    assert.equal(PHASE2_MUTATING_TOOL_NAMES.length, 59);
-    assert.equal(registered.length, 89);
+    assert.equal(PHASE2_MUTATING_TOOL_NAMES.length, 60);
+    assert.equal(registered.length, 90);
   });
 
   it("executes all 10 Phase 2 mutating tool handlers against mocked fetch", async () => {
