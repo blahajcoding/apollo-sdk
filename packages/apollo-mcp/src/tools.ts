@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import { readMp4Duration } from "@blahajcoding/apollo-client";
 import { prepareVoiceAudio, readVoiceInput, transcribeVoice } from "./audio.js";
 import { prepareVideo, readPreviewInput, readVideoInput } from "./video.js";
+import { registerApolloExtraMutatingTools, registerApolloExtraReadTools } from "./tools-extra.js";
 import { lookupAppleMusicSong, PRIVACY_AUDIENCES, type ApolloClient } from "@blahajcoding/apollo-client";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -29,6 +30,10 @@ export const PHASE1_READ_ONLY_TOOL_NAMES = [
   "apollo_get_story_detail",
   "apollo_get_voice_message",
   "apollo_get_video_message",
+  "apollo_get_message_photo",
+  "apollo_search_gifs",
+  "apollo_browse_music",
+  "apollo_get_phone_status",
 ] as const;
 
 export const PHASE2_MUTATING_TOOL_NAMES = [
@@ -76,12 +81,28 @@ export const PHASE2_MUTATING_TOOL_NAMES = [
   "apollo_mark_story_viewed",
   "apollo_send_voice_message",
   "apollo_send_video_message",
+  "apollo_set_notification_read",
+  "apollo_mark_notification_opened",
+  "apollo_clear_notifications",
+  "apollo_pin_story",
+  "apollo_set_story_audience",
+  "apollo_vote_story",
+  "apollo_report_message",
+  "apollo_report_story",
+  "apollo_report_profile",
+  "apollo_report_event",
+  "apollo_open_view_once_photo",
+  "apollo_send_delivery_receipts",
+  "apollo_send_read_receipts",
+  "apollo_remove_friend",
+  "apollo_send_blast",
 ] as const;
 
 export const PHASE3_EVENT_TOOL_NAMES = [
   "apollo_create_event",
   "apollo_rsvp_event",
   "apollo_cancel_event",
+  "apollo_edit_event",
 ] as const;
 
 export const ALL_TOOL_NAMES = [
@@ -587,6 +608,7 @@ export function registerApolloReadTools(server: McpServer, client: ApolloClient)
     },
   );
 
+  registerApolloExtraReadTools(server, client);
 }
 
 /**
@@ -615,15 +637,28 @@ export function registerApolloMutatingTools(server: McpServer, client: ApolloCli
       userId: z.string().min(1).optional().describe("Recipient user ID (used to open a DM room via POST /rooms when roomId is omitted)."),
       username: z.string().min(1).optional().describe("Recipient username (resolved via POST /find when roomId and userId are omitted)."),
       text: z.string().optional().describe("Message text body."),
-      photoPath: z.string().min(1).optional().describe("Optional local image file path to attach as base64 photo."),
-      snap: z.boolean().optional().describe("Send photo as view-once snap."),
-      gifID: z.string().min(1).optional().describe("Optional Giphy GIF ID."),
+      photoPath: z.string().min(1).optional().describe("Optional local JPEG file path to attach as a chat photo."),
+      photoBase64: z.string().min(1).optional().describe("Optional base64-encoded JPEG to attach as a chat photo."),
+      snap: z.boolean().optional().describe("When true with photoPath/photoBase64, sends the image as a view-once photo (snap)."),
+      snapPath: z.string().min(1).optional().describe("Optional local JPEG file path to attach as a view-once photo (snap)."),
+      snapBase64: z.string().min(1).optional().describe("Optional base64-encoded JPEG to attach as a view-once photo (snap)."),
+      gifID: z.string().min(1).optional().describe("Optional GIF ID (Giphy ID or built-in Noto emoji ID such as 'noto:1f525')."),
+      replyTo: z.number().int().positive().optional().describe("Optional message seq to reply to (wire key: replyTo)."),
+      mentions: z
+        .array(
+          z.object({
+            id: z.string().min(1),
+            username: z.string().min(1),
+          }),
+        )
+        .optional()
+        .describe("Optional @mention spans referencing users in text."),
       clientID: z.string().min(1).optional().describe("Optional idempotency UUID (auto-generated if omitted)."),
       autoRead: z.boolean().optional().describe("Mark room read automatically (default true)."),
       requestReceipts: z.boolean().optional().describe("Request delivery/read receipts (default true)."),
     },
     writeAnnotations,
-    async ({ roomId, userId, username, text, photoPath, snap, gifID, clientID, autoRead, requestReceipts }) => {
+    async ({ roomId, userId, username, text, photoPath, photoBase64, snap, snapPath, snapBase64, gifID, replyTo, mentions, clientID, autoRead, requestReceipts }) => {
       let targetRoomId: string;
       if (roomId) {
         targetRoomId = roomId;
@@ -636,12 +671,20 @@ export function registerApolloMutatingTools(server: McpServer, client: ApolloCli
         targetRoomId = created.id;
       }
 
-      const photo = photoPath ? await readFileAsBase64(photoPath) : undefined;
+      const rawPhoto = photoBase64 ?? (photoPath ? await readFileAsBase64(photoPath) : undefined);
+      const rawSnap = snapBase64 ?? (snapPath ? await readFileAsBase64(snapPath) : undefined);
+      const photo = snap ? undefined : rawPhoto;
+      const snapPayload = rawSnap ?? (snap ? rawPhoto : undefined);
+      if (snap && !snapPayload) {
+        throw new Error("snap=true requires photoPath, photoBase64, snapPath, or snapBase64.");
+      }
       const reply = await client.sendMessage(targetRoomId, {
         text,
         photo,
-        snap,
+        snap: snapPayload,
         gifID,
+        replyTo,
+        mentions,
         clientID,
         autoRead,
         requestReceipts,
@@ -1336,6 +1379,8 @@ export function registerApolloMutatingTools(server: McpServer, client: ApolloCli
       }),
   );
 
+  registerApolloExtraMutatingTools(server, client);
+
   server.tool(
     "apollo_create_event",
     "Create an Apollo Social event/meetup via POST /events. Defaults to 'friends' visibility. Returns { ok: true, id }.",
@@ -1400,6 +1445,47 @@ export function registerApolloMutatingTools(server: McpServer, client: ApolloCli
     async ({ eventId, revision }) => {
       const result = await client.cancelEvent({ eventId, revision });
       return jsonResult({ eventId, action: "cancel", ...result });
+    },
+  );
+
+  // ---- Event editing ----
+
+  server.tool(
+    "apollo_edit_event",
+    "Edit an upcoming Apollo Social event you host via POST /events { action: 'edit', event, revision, ... }.",
+    {
+      eventId: z.string().min(1).describe("Event UUID to edit."),
+      revision: z.number().int().nonnegative().describe("Current event revision from apollo_list_events (required by server)."),
+      title: z.string().min(1).describe("Updated event title."),
+      location: z.string().min(1).describe("Updated event location."),
+      date: z.union([z.number(), z.string()]).describe("Updated event date (Unix epoch seconds or ISO-8601 string)."),
+      visibility: z.enum(["public", "private"]).describe("Event visibility: 'public' or 'private' (server rejects 'friends' on edit)."),
+      latitude: z.number().optional().describe("Optional latitude."),
+      longitude: z.number().optional().describe("Optional longitude."),
+      photoPath: z.string().min(1).optional().describe("Optional local path to a replacement JPEG cover photo."),
+      photoBase64: z.string().min(1).optional().describe("Optional base64-encoded replacement JPEG cover photo."),
+      removePhoto: z.boolean().optional().describe("Set true to remove the existing cover photo."),
+      invitees: z.array(z.string().min(1)).optional().describe("Optional list of friend user UUIDs to invite."),
+      clientID: z.string().min(1).optional().describe("Optional client idempotency UUID."),
+    },
+    writeAnnotations,
+    async ({ eventId, revision, title, location, date, visibility, latitude, longitude, photoPath, photoBase64, removePhoto, invitees, clientID }) => {
+      const photo = photoBase64 ?? (photoPath ? (await fs.readFile(photoPath)).toString("base64") : undefined);
+      const result = await client.editEvent({
+        eventId,
+        revision,
+        title,
+        location,
+        date,
+        visibility,
+        latitude,
+        longitude,
+        photo,
+        removePhoto,
+        invitees,
+        clientID,
+      });
+      return jsonResult({ eventId, action: "edit", revision, ...result });
     },
   );
 
