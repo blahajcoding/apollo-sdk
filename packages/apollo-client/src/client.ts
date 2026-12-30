@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import * as groups from "./groups.js";
 import * as conversations from "./conversations.js";
 import * as messages from "./messages.js";
+import * as voice from "./voice.js";
 import type {
   ChatMuteResponse,
   ChatMuteUntil,
@@ -406,6 +407,25 @@ export class ApolloClient {
   /** POST /stories/{storyId}/view — mark a story as viewed. */
   async markStoryViewed(storyId: string): Promise<StoryViewResponse> {
     return messages.markStoryViewed(this.transport, storyId);
+  }
+
+  /** GET /messages/{seq}/voice — download a voice message. */
+  async getVoiceMessage(messageSeq: number | string): Promise<voice.VoiceMessage> {
+    return voice.getVoiceMessage(this.transport, messageSeq);
+  }
+
+  /** Find the voiceDuration of a message in /state or room history. */
+  async getVoiceMessageDuration(messageSeq: number | string, roomId?: string): Promise<number | undefined> {
+    return voice.getVoiceMessageDuration(this.transport, messageSeq, roomId);
+  }
+
+  /** POST /rooms/{roomId} — send an MP4/M4A voice message. */
+  async sendVoiceMessage(
+    roomId: string,
+    audio: Uint8Array | string,
+    options: voice.SendVoiceMessageOptions = {},
+  ): Promise<voice.SendVoiceMessageResponse> {
+    return voice.sendVoiceMessage(this.transport, roomId, audio, options);
   }
 
   /** POST /messages/{seq}/unsend — unsend/delete a message you sent. */

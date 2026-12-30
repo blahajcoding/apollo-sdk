@@ -58,3 +58,13 @@ export type {
   StoryDetailResponse,
   StoryViewResponse,
 } from "./messages.js";
+
+export {
+  MAX_VOICE_BYTES,
+  MAX_VOICE_DURATION_SECONDS,
+  decodeAudioBase64,
+  isMp4Audio,
+  readMp4Duration,
+  validateVoiceAudio,
+} from "./voice.js";
+export type { VoiceMessage, SendVoiceMessageOptions, SendVoiceMessageResponse } from "./voice.js";

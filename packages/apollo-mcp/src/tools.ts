@@ -1,4 +1,6 @@
 import fs from "node:fs/promises";
+import { readMp4Duration } from "@blahajcoding/apollo-client";
+import { prepareVoiceAudio, readVoiceInput, transcribeVoice } from "./audio.js";
 import { lookupAppleMusicSong, PRIVACY_AUDIENCES, type ApolloClient } from "@blahajcoding/apollo-client";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -24,6 +26,7 @@ export const PHASE1_READ_ONLY_TOOL_NAMES = [
   "apollo_list_blocked_users",
   "apollo_get_chat_activity",
   "apollo_get_story_detail",
+  "apollo_get_voice_message",
 ] as const;
 
 export const PHASE2_MUTATING_TOOL_NAMES = [
@@ -69,6 +72,7 @@ export const PHASE2_MUTATING_TOOL_NAMES = [
   "apollo_edit_message",
   "apollo_set_typing",
   "apollo_mark_story_viewed",
+  "apollo_send_voice_message",
 ] as const;
 
 export const PHASE3_EVENT_TOOL_NAMES = [
@@ -494,6 +498,58 @@ export function registerApolloReadTools(server: McpServer, client: ApolloClient)
     },
     readOnlyAnnotations,
     async ({ storyId, message }) => storyToolResult(() => client.getStoryDetail(storyId, message === undefined ? {} : { message })),
+  );
+  server.tool(
+    "apollo_get_voice_message",
+    "Fetch an Apollo voice message (GET /messages/{seq}/voice). Returns metadata with voiceDuration and the audio inline as base64 audio content. Set transcribe to true for a local transcript.",
+    {
+      messageSeq: z.union([z.number().int().positive(), z.string().regex(/^\d+$/)]).describe("Seq of the voice message."),
+      roomId: z.string().min(1).optional().describe("Optional room UUID containing the message, used to look up voiceDuration."),
+      transcribe: z.boolean().optional().describe("Transcribe the audio locally on the MCP server. Default false."),
+    },
+    readOnlyAnnotations,
+    async ({ messageSeq, roomId, transcribe }) => {
+      try {
+        const media = await client.getVoiceMessage(messageSeq);
+        if (media.data.byteLength > 20 * 1024 * 1024) {
+          throw new Error("Voice message is larger than the MCP limit of 20 MiB. Use the SDK to download it.");
+        }
+        let voiceDuration: number | undefined;
+        try {
+          voiceDuration = await client.getVoiceMessageDuration(messageSeq, roomId);
+        } catch {
+          // The audio itself was downloaded; fall back to the duration stored in the container.
+        }
+        voiceDuration ??= readMp4Duration(media.data);
+        const metadata: Record<string, unknown> = {
+          messageSeq: Number(messageSeq),
+          contentType: media.contentType,
+          mimeType: media.contentType,
+          extension: "m4a",
+          size: media.data.byteLength,
+          voiceDuration: voiceDuration ?? null,
+        };
+        if (transcribe) {
+          try {
+            Object.assign(metadata, await transcribeVoice(media.data));
+          } catch (err) {
+            metadata.transcriptionError = err instanceof Error ? err.message : String(err);
+          }
+        }
+        return {
+          content: [
+            { type: "text" as const, text: JSON.stringify(metadata, null, 2) },
+            {
+              type: "audio" as const,
+              data: Buffer.from(media.data.buffer, media.data.byteOffset, media.data.byteLength).toString("base64"),
+              mimeType: media.contentType,
+            },
+          ],
+        };
+      } catch (err) {
+        return { isError: true, content: [{ type: "text" as const, text: err instanceof Error ? err.message : String(err) }] };
+      }
+    },
   );
 }
 
@@ -1171,6 +1227,28 @@ export function registerApolloMutatingTools(server: McpServer, client: ApolloCli
     { storyId: z.string().min(1).describe("Story UUID.") },
     writeAnnotations,
     async ({ storyId }) => storyToolResult(() => client.markStoryViewed(storyId)),
+  );
+
+  server.tool(
+    "apollo_send_voice_message",
+    "Send a voice message to an Apollo chat (POST /rooms/{roomId} { voice, text: '', clientID, autoRead: false, requestReceipts: true }). Provide audioBase64 or filePath. Maximum 60 seconds and 2 MiB after conversion. With ffmpeg installed, other audio formats are converted to AAC-LC mono 24 kHz M4A. Returns { ok, seq }.",
+    {
+      roomId: z.string().min(1).describe("Chat room UUID from apollo_list_chats."),
+      audioBase64: z.string().min(1).optional().describe("Base64-encoded M4A audio, or another audio format if ffmpeg is available."),
+      filePath: z.string().min(1).optional().describe("Path to an audio file on the MCP server machine, as an alternative to audioBase64."),
+      clientID: z.string().min(1).optional().describe("Optional idempotency UUID. Auto-generated if omitted."),
+    },
+    writeAnnotations,
+    async ({ roomId, audioBase64, filePath, clientID }) =>
+      storyToolResult(async () => {
+        const input = await readVoiceInput({
+          ...(audioBase64 !== undefined ? { audioBase64 } : {}),
+          ...(filePath !== undefined ? { filePath } : {}),
+        });
+        const { audio, converted } = await prepareVoiceAudio(input);
+        const result = await client.sendVoiceMessage(roomId, audio, clientID !== undefined ? { clientID } : {});
+        return { roomId: roomId.toLowerCase(), converted, ...result };
+      }),
   );
 
   server.tool(

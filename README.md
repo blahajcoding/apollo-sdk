@@ -4,7 +4,7 @@ Unofficial TypeScript client SDK (`@blahajcoding/apollo-client`) and Model Conte
 
 > **Disclaimer:** This project is **unofficial** and was produced by reverse-engineering the Apollo Social iOS app. It is **not affiliated with, endorsed by, or supported by Apollo Social or its author**. The API is private and may change without notice.
 
-The MCP server supports both **stdio** and **Streamable HTTP** transports and exposes **65 tools** across reading, messaging, stories (including polls and Apple Music song mentions), notes, friends, events, profile, and bio.
+The MCP server supports both **stdio** and **Streamable HTTP** transports and exposes **67 tools** across reading, messaging, stories (including polls and Apple Music song mentions), notes, friends, events, profile, and bio.
 
 - API wire shapes: [SHAPES.md](./SHAPES.md)
 - Authentication (Google OAuth PKCE, session tokens, HTTP auth): [AUTH.md](./AUTH.md)
@@ -120,12 +120,12 @@ A group could not be created live with only @juni, because a group needs two oth
 
 ## MCP server
 
-65 tools:
+67 tools:
 
 | Area | Tools |
 |---|---|
-| Read | `apollo_get_me`, `apollo_list_chats`, `apollo_read_chat`, `apollo_list_stories`, `apollo_get_story_viewers`, `apollo_get_story_media`, `apollo_list_events`, `apollo_get_profile`, `apollo_find_user`, `apollo_list_notifications`, `apollo_list_notes`, `apollo_get_privacy`, `apollo_get_story_collaborators`, `apollo_get_story_share_recipients`, `apollo_preview_group_invite`, `apollo_get_group_invite_link`, `apollo_get_group_photo`, `apollo_list_blocked_users`, `apollo_get_chat_activity`, `apollo_get_story_detail` |
-| Messaging | `apollo_send_message`, `apollo_react_message`, `apollo_unsend_message`, `apollo_reply_to_story`, `apollo_edit_message`, `apollo_set_typing` |
+| Read | `apollo_get_me`, `apollo_list_chats`, `apollo_read_chat`, `apollo_list_stories`, `apollo_get_story_viewers`, `apollo_get_story_media`, `apollo_list_events`, `apollo_get_profile`, `apollo_find_user`, `apollo_list_notifications`, `apollo_list_notes`, `apollo_get_privacy`, `apollo_get_story_collaborators`, `apollo_get_story_share_recipients`, `apollo_preview_group_invite`, `apollo_get_group_invite_link`, `apollo_get_group_photo`, `apollo_list_blocked_users`, `apollo_get_chat_activity`, `apollo_get_story_detail`, `apollo_get_voice_message` |
+| Messaging | `apollo_send_voice_message`, `apollo_send_message`, `apollo_react_message`, `apollo_unsend_message`, `apollo_reply_to_story`, `apollo_edit_message`, `apollo_set_typing` |
 | Stories | `apollo_create_story` (photo/text, optional poll, optional Apple Music `songLink`), `apollo_vote_poll`, `apollo_delete_story`, `apollo_invite_story_collaborators`, `apollo_remove_story_collaborator`, `apollo_accept_story_collaboration`, `apollo_hide_story_collaboration`, `apollo_send_story`, `apollo_mark_story_viewed` |
 | Notes | `apollo_set_note`, `apollo_vote_note`, `apollo_delete_note` |
 | Settings | `apollo_set_chat_preferences`, `apollo_set_blasts_muted` |
@@ -135,7 +135,7 @@ A group could not be created live with only @juni, because a group needs two oth
 | Conversation controls | `apollo_pin_chat`, `apollo_unpin_chat`, `apollo_mute_chat`, `apollo_unmute_chat`, `apollo_mark_chat_unread`, `apollo_mark_chat_read`, `apollo_clear_chat`, `apollo_block_user`, `apollo_unblock_user` |
 | Events | `apollo_create_event`, `apollo_rsvp_event`, `apollo_cancel_event` |
 
-Pass `--read-only` or set `APOLLO_READ_ONLY=1` to expose only the 20 read-only tools.
+Pass `--read-only` or set `APOLLO_READ_ONLY=1` to expose only the 21 read-only tools.
 
 ### stdio (default)
 
@@ -164,8 +164,12 @@ node packages/apollo-mcp/dist/src/index.js --http
 | `APOLLO_MCP_PORT` | `8765` | Listen port |
 | `APOLLO_MCP_PATH` | `/mcp` | MCP endpoint path |
 | `APOLLO_MCP_AUTH_TOKEN` | unset | If set, `/mcp` requires `Authorization: Bearer <token>`. If unset, no inbound auth is enforced. |
-| `APOLLO_READ_ONLY` | unset | Set to `1` (or pass `--read-only`) for the 20 read-only tools |
+| `APOLLO_READ_ONLY` | unset | Set to `1` (or pass `--read-only`) for the 21 read-only tools |
 | `APOLLO_API_BASE_URL` | `https://friends-mobile-api.asherdipps.chatgpt.site` | Override the upstream API base URL |
+
+| `APOLLO_WHISPER_DIR` | `~/.local/share/apollo-voice` | Local faster-whisper installation for `apollo_get_voice_message` with `transcribe: true`: `venv/bin/python` and pre-downloaded models in `models/` |
+| `APOLLO_WHISPER_MODEL` | `base` | Downloaded faster-whisper model used for local transcription |
+| `APOLLO_FFMPEG`, `APOLLO_FFPROBE` | `ffmpeg`, `ffprobe` | Commands used to inspect and convert outgoing voice messages |
 
 ## Develop
 

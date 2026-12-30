@@ -643,3 +643,45 @@ The capture contains 26 requests and 7 distinct endpoints:
 ### 58. `POST /stories/{storyId}/view` (`apollo_mark_story_viewed`) — captured, not sent live by us
 - **Body:** `{}`.
 - **Response:** `{ "ok": true, "viewCount": 30 }`.
+
+## Voice messages
+
+### 59. `GET /messages/{seq}/voice` (`apollo_get_voice_message`) — verified live
+- **Response:** binary `audio/mp4`: an M4A file containing AAC-LC, mono, 24 kHz audio, normally about 48 kb/s.
+- An unknown sequence number returns 404 with a JSON error.
+- Voice messages in `GET /state` and `POST /rooms/{roomId}/history` have `voiceDuration` (seconds, floating point) and empty `text`. Example: juni's message seq 3176 has `voiceDuration` of approximately 6.57.
+- The MCP tool returns the audio inline and looks up `voiceDuration` from `/state` or room history. If the message is not found there, it reads the duration from the audio container. Optional `transcribe: true` uses local faster-whisper on the MCP server; transcription is not an Apollo API call.
+
+### 60. `POST /rooms/{roomId}` with `voice` (`apollo_send_voice_message`) — verified live
+- **Body:** `{ "autoRead": false, "voice": "<base64 M4A>", "text": "", "clientID": "<uuid>", "requestReceipts": true }`.
+- `voice` is standard base64 of the audio file, without a data-URL prefix. No `voiceDuration` is sent.
+- **Response:** `{ "ok": true, "seq": <seq> }`.
+- The iOS app records AAC, 24 kHz, mono, at 48,000 bits/s, and stops after 60 seconds ("Record up to 60 seconds."). No voice-specific byte limit was found in the decompiled app.
+- SDK limits: audio must begin with an MP4/M4A `ftyp` box, be at most 2 MiB (an SDK limit), and be no longer than 60 seconds, with 0.5 seconds allowed for encoder padding.
+- If ffmpeg is available on the MCP server, `apollo_send_voice_message` converts other audio formats to the iOS format.
+- Live: nib sent a 3-second voice note to the nib↔juni DM, returned as `{ "ok": true, "seq": 3179 }`. History showed `voiceDuration: 3` and empty `text`, and the downloaded audio was byte-identical to the upload.
+
+#### Recording format for Android
+Create the output file, then configure `MediaRecorder` before calling `prepare()` and `start()`:
+
+```kotlin
+recorder.apply {
+    setAudioSource(MediaRecorder.AudioSource.MIC)
+    setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+    setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+    setAudioSamplingRate(24000)
+    setAudioChannels(1)
+    setAudioEncodingBitRate(48000)
+    setMaxDuration(60000)
+    setOutputFile(outputFile.absolutePath)
+    prepare()
+}
+```
+
+Encode the finished file with `Base64.encodeToString(bytes, Base64.NO_WRAP)` and send it as `voice`. Stop and release the recorder before reading the file.
+
+Equivalent ffmpeg command:
+
+```sh
+ffmpeg -i input.wav -vn -c:a aac -profile:a aac_low -ac 1 -ar 24000 -b:a 48k -brand "M4A " -movflags +faststart -f ipod voice.m4a
+```
