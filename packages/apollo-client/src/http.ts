@@ -194,4 +194,47 @@ export class ApolloHttpTransport {
     }
   }
 
+
+  /** POST and receive a binary response (used by POST /messages/{seq}/open for view-once photos). */
+  async requestBinaryPost(path: string): Promise<{ data: Uint8Array; contentType: string }> {
+    if (!this.token) {
+      throw new Error("ApolloClient requires a session bearer token (set APOLLO_SESSION_TOKEN or pass token).");
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.defaultTimeoutMs);
+    try {
+      const response = await this.fetchImpl(joinUrl(this.baseUrl, path), {
+        method: "POST",
+        headers: {
+          Accept: "image/*, */*",
+          "Cache-Control": "no-store",
+          "User-Agent": this.userAgent,
+          Authorization: "Bearer " + this.token,
+        },
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        const raw = await response.text();
+        let parsed: unknown = raw.length > 0 ? raw : null;
+        try {
+          if (raw.length > 0) parsed = JSON.parse(raw);
+        } catch {
+          // Keep non-JSON error bodies as text.
+        }
+        throw new ApolloApiError({
+          status: response.status,
+          path,
+          apiMessage: isRecord(parsed) && typeof parsed.error === "string" ? parsed.error : null,
+          body: parsed,
+        });
+      }
+      return {
+        data: new Uint8Array(await response.arrayBuffer()),
+        contentType: response.headers.get("Content-Type") ?? "application/octet-stream",
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
 }

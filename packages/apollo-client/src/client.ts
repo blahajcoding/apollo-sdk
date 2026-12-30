@@ -5,6 +5,11 @@ import * as conversations from "./conversations.js";
 import * as messages from "./messages.js";
 import * as voice from "./voice.js";
 import * as video from "./video.js";
+import * as notifications from "./notifications.js";
+import * as stories from "./stories.js";
+import * as reports from "./reports.js";
+import * as chatMedia from "./chat-media.js";
+import * as discovery from "./discovery.js";
 import type {
   ChatMuteResponse,
   ChatMuteUntil,
@@ -83,6 +88,7 @@ import type {
   RoomHistoryResponse,
   SendMessageOptions,
   CancelEventOptions,
+  EditEventOptions,
   CreateEventOptions,
   CreateEventResponse,
   RsvpEventOptions,
@@ -335,8 +341,15 @@ export class ApolloClient {
    * Lowercases roomId to match UUID.uuidString.lowercased() in the iOS client.
    */
   async sendMessage(roomId: string, options: SendMessageOptions): Promise<ApiReply> {
-    if (!options.text && !options.photo && !options.gifID) {
-      throw new Error("sendMessage requires at least one of text, photo, or gifID.");
+    if (!options.text && !options.photo && !options.snap && !options.gifID) {
+      throw new Error("sendMessage requires at least one of text, photo, snap, or gifID.");
+    }
+    const attachmentCount =
+      (options.photo !== undefined ? 1 : 0) +
+      (options.snap !== undefined ? 1 : 0) +
+      (options.gifID !== undefined ? 1 : 0);
+    if (attachmentCount > 1) {
+      throw new Error("sendMessage accepts at most one attachment (photo, snap, or gifID).");
     }
     const normalizedId = encodeURIComponent(roomId.toLowerCase());
     const body: Record<string, unknown> = {
@@ -346,9 +359,13 @@ export class ApolloClient {
     };
     if (options.text !== undefined) body.text = options.text;
     if (options.photo !== undefined) body.photo = options.photo;
-    if (options.snap !== undefined) body.snap = options.snap;
+    if (options.snap !== undefined) {
+      video.validateVideoPreview(options.snap);
+      body.snap = options.snap;
+    }
     if (options.gifID !== undefined) body.gifID = options.gifID;
-    if (options.reply !== undefined) body.reply = options.reply;
+    const replyTo = options.replyTo ?? options.reply?.seq;
+    if (replyTo !== undefined) body.replyTo = replyTo;
     if (options.mentions !== undefined) body.mentions = options.mentions;
 
     const res = await this.transport.request<ApiReply>({
@@ -1188,5 +1205,190 @@ export class ApolloClient {
       throw new Error("POST /events (cancel) returned an invalid payload.");
     }
     return res.data;
+  }
+
+  /**
+   * POST /events — edit an upcoming event you host (action: "edit").
+   * Server requires revision and visibility ("public" or "private").
+   */
+  async editEvent(options: EditEventOptions): Promise<OkResponse> {
+    if (!options.eventId.trim()) {
+      throw new Error("editEvent requires a non-empty eventId.");
+    }
+    if (typeof options.revision !== "number" || !Number.isSafeInteger(options.revision) || options.revision < 0) {
+      throw new Error("editEvent requires revision to be a non-negative integer.");
+    }
+    const title = options.title.trim();
+    const location = options.location.trim();
+    if (!title) throw new Error("editEvent requires a non-empty title.");
+    if (!location) throw new Error("editEvent requires a non-empty location.");
+    if (options.visibility !== "public" && options.visibility !== "private") {
+      throw new Error("editEvent requires visibility to be 'public' or 'private'.");
+    }
+    const body: Record<string, unknown> = {
+      action: "edit",
+      event: options.eventId.toLowerCase(),
+      revision: options.revision,
+      title,
+      location,
+      date: ApolloClient.toEpochSeconds(options.date),
+      visibility: options.visibility,
+      clientID: options.clientID ?? crypto.randomUUID(),
+    };
+    if (options.latitude !== undefined) body.latitude = options.latitude;
+    if (options.longitude !== undefined) body.longitude = options.longitude;
+    if (options.photo !== undefined) body.photo = options.photo;
+    if (options.removePhoto !== undefined) body.removePhoto = options.removePhoto;
+    if (options.invitees !== undefined) body.invitees = options.invitees;
+
+    const res = await this.transport.request<OkResponse>({
+      method: "POST",
+      path: "/events",
+      body,
+    });
+    if (!res.data || !isRecord(res.data)) {
+      throw new Error("POST /events (edit) returned an invalid payload.");
+    }
+    return res.data;
+  }
+
+  // ---- Notifications ----
+
+  /** POST /notifications/status — mark a notification read or unread. */
+  async setNotificationRead(id: number, read: boolean): Promise<OkResponse> {
+    return notifications.setNotificationRead(this.transport, id, read);
+  }
+
+  /** POST /notifications/opened — record that a notification was opened. */
+  async markNotificationOpened(id: number): Promise<OkResponse> {
+    return notifications.markNotificationOpened(this.transport, id);
+  }
+
+  /** POST /notifications/clear — clear notifications through the given notification id. */
+  async clearNotifications(through: number): Promise<OkResponse> {
+    return notifications.clearNotifications(this.transport, through);
+  }
+
+  // ---- Story pin / audience / vote ----
+
+  /** POST /stories/{storyId} — pin or unpin one of your own stories on your profile (max 12). */
+  async pinStory(storyId: string, pinned: boolean): Promise<OkResponse> {
+    return stories.pinStory(this.transport, storyId, pinned);
+  }
+
+  /** POST /stories/{storyId} — switch one of your own stories between public and friends-only. */
+  async setStoryAudience(storyId: string, isPublic: boolean): Promise<OkResponse> {
+    return stories.setStoryAudience(this.transport, storyId, isPublic);
+  }
+
+  /** POST /stories/{storyId} — upvote (1), downvote (-1), or clear (0) your vote on a story. */
+  async voteStory(storyId: string, vote: stories.StoryVoteValue): Promise<OkResponse> {
+    return stories.voteStory(this.transport, storyId, vote);
+  }
+
+  // ---- Reports ----
+
+  /** POST /messages/{seq}/report — report a chat message. */
+  async reportMessage(messageSeq: number | string, reason: reports.ReportReason): Promise<OkResponse> {
+    return reports.reportMessage(this.transport, messageSeq, reason);
+  }
+
+  /** POST /stories/{storyId} — report another user's story ({ reason }). */
+  async reportStory(storyId: string, reason: reports.ReportReason): Promise<OkResponse> {
+    return reports.reportStory(this.transport, storyId, reason);
+  }
+
+  /** POST /profiles/{userId}/report — report a user profile. */
+  async reportProfile(userId: string, reason: reports.ReportReason): Promise<OkResponse> {
+    return reports.reportProfile(this.transport, userId, reason);
+  }
+
+  /** POST /events/{eventId}/report — report an event. */
+  async reportEvent(eventId: string, reason: reports.ReportReason): Promise<OkResponse> {
+    return reports.reportEvent(this.transport, eventId, reason);
+  }
+
+  // ---- Chat photos, view-once photos, and receipts ----
+
+  /** GET /messages/{seq}/photo — download a chat photo attachment. */
+  async getMessagePhoto(messageSeq: number | string): Promise<chatMedia.MessagePhoto> {
+    return chatMedia.getMessagePhoto(this.transport, messageSeq);
+  }
+
+  /** POST /messages/{seq}/open — open a view-once photo attachment (one-time download). */
+  async openViewOncePhoto(messageSeq: number | string): Promise<chatMedia.MessagePhoto> {
+    return chatMedia.openViewOncePhoto(this.transport, messageSeq);
+  }
+
+  /** POST /chat/delivery — acknowledge delivery for one or more message seqs. */
+  async sendDeliveryReceipts(messageSeqs: number[]): Promise<OkResponse> {
+    return chatMedia.sendDeliveryReceipts(this.transport, messageSeqs);
+  }
+
+  /** POST /rooms/{roomId}/viewed — send read receipts for specific message seqs in a room. */
+  async sendReadReceipts(roomId: string, messageSeqs: number[]): Promise<OkResponse> {
+    return chatMedia.sendReadReceipts(this.transport, roomId, messageSeqs);
+  }
+
+  // ---- Discovery, friends, blasts, music, phone, and account ----
+
+  /** POST /links — remove an existing friend ({ user, action: "remove" }). */
+  async removeFriend(userId: string): Promise<OkResponse> {
+    return discovery.removeFriend(this.transport, userId);
+  }
+
+  /** POST /blasts — send a weekly blast message to selected mutual friends. */
+  async sendBlast(options: discovery.SendBlastOptions): Promise<discovery.SendBlastResponse> {
+    return discovery.sendBlast(this.transport, options);
+  }
+
+  /** POST /music — browse Apollo story music clips (when musicEnabled is true). */
+  async browseMusic(): Promise<Record<string, unknown>> {
+    return discovery.musicAction(this.transport, "browse");
+  }
+
+  /** POST /music — request a preview URL for a music clip. */
+  async getMusicPreview(clipId: string): Promise<Record<string, unknown>> {
+    return discovery.musicAction(this.transport, "play", clipId);
+  }
+
+  /** POST /music — fetch a music clip for story attachment. */
+  async fetchMusicClip(clipId: string): Promise<Record<string, unknown>> {
+    return discovery.musicAction(this.transport, "fetch", clipId);
+  }
+
+  /** GET /phone — check phone verification availability and status. */
+  async getPhoneStatus(): Promise<discovery.PhoneStatus> {
+    return discovery.getPhoneStatus(this.transport);
+  }
+
+  /** POST /phone/start — request an SMS verification code (client-only). */
+  async startPhoneVerification(number: string): Promise<OkResponse> {
+    return discovery.startPhoneVerification(this.transport, number);
+  }
+
+  /** POST /phone/check — verify an SMS code (client-only). */
+  async checkPhoneVerification(number: string, code: string): Promise<OkResponse> {
+    return discovery.checkPhoneVerification(this.transport, number, code);
+  }
+
+  /** POST /phone/match — match up to 5,000 hashed phone numbers (client-only). */
+  async matchPhoneHashes(hashes: string[]): Promise<discovery.PhoneMatchResponse> {
+    return discovery.matchPhoneHashes(this.transport, hashes);
+  }
+
+  /** POST /phone/remove — remove verified phone number from matching (client-only). */
+  async removePhoneNumber(): Promise<OkResponse> {
+    return discovery.removePhoneNumber(this.transport);
+  }
+
+  /** POST /logout — revoke the current session token (client-only). */
+  async logout(): Promise<OkResponse> {
+    return discovery.logout(this.transport);
+  }
+
+  /** DELETE /me — permanently delete the authenticated Apollo account (client-only). */
+  async deleteAccount(): Promise<OkResponse> {
+    return discovery.deleteAccount(this.transport);
   }
 }

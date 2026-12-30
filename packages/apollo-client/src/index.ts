@@ -80,3 +80,31 @@ export {
   validateVideoPreview,
 } from "./video.js";
 export type { VideoMessage, SendVideoMessageOptions, SendVideoMessageResponse } from "./video.js";
+
+export { setNotificationRead, markNotificationOpened, clearNotifications } from "./notifications.js";
+export { pinStory, setStoryAudience, voteStory } from "./stories.js";
+export type { StoryVoteValue } from "./stories.js";
+export { REPORT_REASONS, reportMessage, reportStory, reportProfile, reportEvent } from "./reports.js";
+export type { ReportReason } from "./reports.js";
+export { getMessagePhoto, openViewOncePhoto, sendDeliveryReceipts, sendReadReceipts } from "./chat-media.js";
+export type { MessagePhoto } from "./chat-media.js";
+export { NOTO_EMOJI_GIFS, searchGifs } from "./gifs.js";
+export type { GifItem, SearchGifsOptions } from "./gifs.js";
+export {
+  removeFriend,
+  sendBlast,
+  musicAction,
+  getPhoneStatus,
+  startPhoneVerification,
+  checkPhoneVerification,
+  matchPhoneHashes,
+  removePhoneNumber,
+  logout,
+  deleteAccount,
+} from "./discovery.js";
+export type {
+  SendBlastOptions,
+  SendBlastResponse,
+  PhoneStatus,
+  PhoneMatchResponse,
+} from "./discovery.js";

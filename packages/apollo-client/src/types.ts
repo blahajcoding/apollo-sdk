@@ -376,9 +376,15 @@ export interface SendMessageOptions {
   clientID?: string;
   autoRead?: boolean;
   requestReceipts?: boolean;
+  /** Base64-encoded JPEG chat photo attachment. */
   photo?: string;
-  snap?: boolean;
+  /** Base64-encoded JPEG view-once photo attachment (mutually exclusive with photo/gifID). */
+  snap?: string;
+  /** GIF identifier (Giphy ID or built-in Noto emoji ID such as "noto:1f525"). */
   gifID?: string;
+  /** Seq of the message being replied to (actual wire key: replyTo). */
+  replyTo?: number;
+  /** @deprecated Use replyTo (integer message seq). Mapped to replyTo when replyTo is omitted. */
   reply?: MessageQuote;
   mentions?: UserMention[];
 }
@@ -488,6 +494,27 @@ export interface RsvpEventOptions {
 export interface CancelEventOptions {
   eventId: string;
   revision?: number;
+}
+
+export interface EditEventOptions {
+  eventId: string;
+  /** Current event revision (required by the server to avoid overwriting concurrent changes). */
+  revision: number;
+  title: string;
+  location: string;
+  /** Unix epoch timestamp in seconds (or Date / ISO-8601 string). */
+  date: number | string | Date;
+  /** Event visibility: the server requires "public" or "private" on edit. */
+  visibility: "public" | "private";
+  latitude?: number;
+  longitude?: number;
+  /** Optional replacement base64-encoded JPEG cover photo. */
+  photo?: string;
+  /** Set true to remove the existing cover photo. */
+  removePhoto?: boolean;
+  /** Optional list of friend user UUIDs to invite. */
+  invitees?: string[];
+  clientID?: string;
 }
 
 /** 1 = upvote (verified). -1 = downvote and 0 = clear vote (inferred, unverified). */
