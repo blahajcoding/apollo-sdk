@@ -71,6 +71,9 @@ import type {
   AppState,
   CreateStoryOptions,
   CreateStoryResponse,
+  ReshareStoryOptions,
+  ReshareStoryResponse,
+  SessionsResponse,
   DiscoverResponse,
   LinkAction,
   LoginRequest,
@@ -798,6 +801,54 @@ export class ApolloClient {
    * POST /stories/{storyId} — delete one of your published stories ({ action: "delete" }).
    * Deleting a story leaves invitation and share messages in chat, where they show as unavailable.
    */
+  /**
+   * POST /story-reshares { original, text, public, clientID } — add someone's story to your story.
+   * The new story has image 0 and video 0, and embed is the original.
+   * The reshare uses the audience you pass and ends when the original story ends.
+   * Verified live on build 65: 200 { id, created, isPublic, mentions }.
+   */
+  async reshareStory(options: ReshareStoryOptions): Promise<ReshareStoryResponse> {
+    if (typeof options.original !== "string" || !options.original.trim()) {
+      throw new Error("reshareStory requires the original story id.");
+    }
+    if (typeof options.public !== "boolean") {
+      throw new Error("reshareStory requires public to be a boolean audience.");
+    }
+    if (options.text !== undefined && typeof options.text !== "string") {
+      throw new Error("reshareStory text must be a string.");
+    }
+    const body = {
+      original: options.original.trim().toLowerCase(),
+      text: options.text ?? "",
+      public: options.public,
+      clientID: (options.clientID ?? crypto.randomUUID()).toLowerCase(),
+    };
+    const res = await this.transport.request<ReshareStoryResponse>({
+      method: "POST",
+      path: "/story-reshares",
+      body,
+    });
+    if (!res.data || !isRecord(res.data) || typeof res.data.id !== "string") {
+      throw new Error("POST /story-reshares did not return a story id.");
+    }
+    return res.data;
+  }
+
+  /**
+   * GET /sessions — list signed-in sessions. Read-only.
+   * Revoking sessions is POST /sessions/end and is not exposed, because it signs devices out.
+   */
+  async listSessions(): Promise<SessionsResponse> {
+    const res = await this.transport.request<SessionsResponse>({
+      method: "GET",
+      path: "/sessions",
+    });
+    if (!res.data || !isRecord(res.data) || !Array.isArray(res.data.sessions)) {
+      throw new Error("GET /sessions returned an invalid payload.");
+    }
+    return res.data;
+  }
+
   async deleteStory(storyId: string): Promise<OkResponse> {
     const normalizedId = encodeURIComponent(storyId);
     const res = await this.transport.request<OkResponse>({

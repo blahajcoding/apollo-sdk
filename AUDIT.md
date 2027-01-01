@@ -15,7 +15,7 @@ Every HTTP call site across `FUN_1005531d4` (JSON request), `FUN_100552fd0` (for
 | `receiptRoutes` | `true` | **Ported now** | `sendDeliveryReceipts`, `sendReadReceipts` |
 | `collaborationInvites` | `true` | **Supported** | `inviteStoryCollaborators`, `acceptStoryCollaboration`, etc. |
 | `storyCards` | `true` | **Supported** | `sendStory`, `replyToStory` |
-| `storyReshares` | `true` | **Skipped (partial)** | `stories[].embed` preserved in types; reshare write route is not in build 17 (newer iOS build; needs mitmproxy capture) |
+| `storyReshares` | `true` | **Ported in build 65** | `reshareStory` / `apollo_reshare_story`: `POST /story-reshares { original, text, public, clientID }` |
 | `messageEditing` | `true` | **Supported** | `editMessage` / `apollo_edit_message` |
 | `messageControls` | `true` | **Supported** | `editMessage`, `unsendMessage`, `reactToMessage`, `replyTo` |
 | `publicGroups` | `true` | **Supported** | `setGroupAccess`, `previewGroupInvite`, `joinGroupInvite` |
@@ -27,7 +27,7 @@ Every HTTP call site across `FUN_1005531d4` (JSON request), `FUN_100552fd0` (for
 | `chatPins` | `true` | **Supported** | `pinChat`, `unpinChat` |
 | `conversationSettings` | `true` | **Supported** | `muteChat`, `markChatRead`, `markChatUnread`, `clearChat` |
 | `musicEnabled` | `false` | **Ported now** | `browseMusic`, `getMusicPreview`, `fetchMusicClip` (server returns 503 while disabled) |
-| `sessionControls` | `true` | **Skipped** | Post-build-17 flag; no session-list/revoke routes in build 17 |
+| `sessionControls` | `true` | **Ported (read) in build 65** | `listSessions` / `apollo_list_sessions`: `GET /sessions`. Revoke `POST /sessions/end` skipped |
 | `sharedUpvotes` | `true` | **Ported now** | `voteStory` / `apollo_vote_story` |
 | `profileHandles` | `true` | **Supported** | `username` on profiles, `findUser`, `setProfile` |
 | `accountVerified` | `false` | **Supported (read)** | Preserved in `/state` |
@@ -107,7 +107,7 @@ Every HTTP call site across `FUN_1005531d4` (JSON request), `FUN_100552fd0` (for
 | `POST /stories/{id}` (`action: "audience"`) | **Ported now** | `setStoryAudience` | `apollo_set_story_audience` | Error-path verified live (404); success unverified |
 | `POST /stories/{id}` (`vote: -1 | 0 | 1`) | **Ported now** | `voteStory` | `apollo_vote_story` | Error-path verified live (404); success unverified |
 | `POST /music` (`browse` / `play` / `fetch`) | **Ported now** | `browseMusic`, `getMusicPreview`, `fetchMusicClip` | `apollo_browse_music` | Verified live (503 while `musicEnabled: false`) |
-| Story reshares (write route) | **Skipped** | — | — | Not present in decompiled build 17; read-side `stories[].embed` preserved |
+| Story reshares `POST /story-reshares` | **Ported in build 65** | `reshareStory` | `apollo_reshare_story` | Verified live: created one reshare of a juni story, saw `embed`, deleted it |
 
 ### 5. Events
 
@@ -171,3 +171,22 @@ Every HTTP call site across `FUN_1005531d4` (JSON request), `FUN_100552fd0` (for
 | `POST /notifications/device` | iOS APNs token registration |
 | Local UI / Apple frameworks | Liquid Glass styling, Camera/PhotosUI capture, MapKit/CoreLocation pickers, on-device Speech dictation/captions, Keychain storage, QR code/deep-link routing, `MessageUI` SMS invite sheet |
 | Third-party API keys in binary | Embedded Giphy key intentionally **not** copied into the public repo; `searchGifs` reads `GIPHY_API_KEY` from options or environment |
+
+
+## Build 65 diff (1.0.2 build 65 vs build 17)
+
+The newer IPA is still version 1.0.2, build **65**. Binary `cryptid` is 0 and there is no `SC_Info`, so it is not encrypted. Build 17's binary had `cryptid` 1. This IPA has no notification or story-upload extensions.
+
+New Swift sources: `AccountAccess.swift`, `AdminTools.swift`, `FriendNotes.swift`, `MediaPermission.swift`, `MessageEditing.swift`, `Model.swift`, `SafetyInbox.swift`, `SocialProfiles.swift`.
+
+| Item | Build | SDK |
+|---|---|---|
+| `POST /story-reshares` `{ original, text, public, clientID }` | 65 | Ported |
+| `GET /sessions` | 65 | Ported (read) |
+| `POST /sessions/end` `{ others }` / `{ all }` / `{ id }` | 65 | Skipped, signs sessions out |
+| `me/social/start`, `me/social/order`, `social/open/` | 65 | Skipped, social links |
+| `safety/report`, `safety/queue`, `safety/act`, `moderation/` | 65 | Skipped, safety/admin |
+| `/notifications` | 65 | Existing notification tools cover the known notification routes |
+| Flags `sessionControls`, `sharedUpvotes`, `storyActivity`, `customReactions`, `profileHandles`, `profileLinkOrder`, `notificationMutes`, `storyWindow` | 65 | Typed on `AppState` where added; shared upvotes, profile handles, chat pin/mute, message editing, and note replies were already in the SDK |
+| Story `embed` | already readable | unchanged |
+| Message `editCount`, `noteReply` | already ported | unchanged |

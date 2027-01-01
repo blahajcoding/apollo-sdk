@@ -123,7 +123,7 @@ All Phase 2 endpoints below were recovered from `decompiled_all.c` and verified 
     "requestReceipts": true
   }
   ```
-  Optional fields from decompile (`L243900`–`L244170`): `photo` (base64), `snap` (boolean, view-once), `gifID`, `voice`, `reply`, `mentions`.
+  Optional fields from decompile (`L243900`–`L244170`): `photo` (base64), `snap` (base64 JPEG string, view-once; not a boolean), `gifID`, `voice`, `reply`, `mentions`.
 - **Response:** `{ "ok": true, "seq": 1608 }`.
 
 ### 12. `POST /messages/{seq}/reaction` (React to Message — `apollo_react_message`)
@@ -896,3 +896,39 @@ Valid `reason` values (`REPORT_REASONS`): `"Spam"`, `"Inappropriate content"`, `
   - `POST /phone/remove` (`removePhoneNumber`) — `{}`
   - `POST /logout` (`logout`) — `{}`
   - `DELETE /me` (`deleteAccount`) — no body
+
+
+## Build 65 additions (iOS 1.0.2 build 65)
+
+Compared with build 17 (1.0.2). The build 65 binary is not encrypted (`cryptid` 0, no `SC_Info`).
+
+### Story reshares — `POST /story-reshares`
+
+- **Client:** `reshareStory` / MCP `apollo_reshare_story`.
+- **Body:** `{ "original": "<story-uuid>", "text": "<caption>", "public": true|false, "clientID": "<uuid>" }`.
+  - `original` and `public` are required. An empty body, or a body without `original` or without `public`, returns 400 `{ "error": "Choose an original story and an audience." }`.
+  - `text` is required as a field. Omitting it returns 400 `{ "error": "Check text." }`. The SDK sends `""` when the caption is omitted.
+  - `public` is the audience of the new story. The iOS copy says "Same audience. Ends with the original story."
+  - The app lowercases both UUIDs.
+- **Response (live 200):** `{ "id": "<new-story-uuid>", "created": <unix>, "isPublic": true, "mentions": [] }`.
+- **Read-back:** the new story is authored by the caller, with `image: 0`, `video: 0`, the caption in `text`, and `embed` `{ id, expires, author, image, video, text }` pointing at the original.
+- **Errors:** a bogus original returns 409 `{ "error": "This story is unavailable or already on your story." }`. `GET /story-reshares` is 404.
+- Earlier probes of `/stories/{id}/reshare`, `/stories/{id}/embed`, and `POST /stories/{id} { action: "reshare" }` were the wrong routes.
+- **Live:** one reshare of juni story `1b6bab45-596f-4e27-b97d-4720eb4a64a6` with caption `[test]` and `public: true` created `a98642ed-29f6-4086-9dc2-08a055b3f27b`. It was deleted with `POST /stories/{id} { action: "delete" }` and was gone from `/state`. The original remained.
+
+### Sessions — `GET /sessions`
+
+- **Client:** `listSessions` / MCP `apollo_list_sessions`.
+- **Live 200:** `{ "currentExpires": 1801104043, "sessions": [], "more": false }`.
+- Build 65 decodes each session as `id`, `expires`, `admin`. The live list was empty, so those item fields were not observed.
+- Revoke is `POST /sessions/end` with one of `{ "others": true }`, `{ "all": true }`, or `{ "id": "<session-id>" }`. Not exposed and not called: it signs sessions out.
+
+### Other build 65 surface not ported
+
+| Item | Why skipped |
+|---|---|
+| `POST /sessions/end` | Destructive session revoke |
+| `me/social/start`, `me/social/order`, `social/open/` | Social-link writes; profile reads for juni did not include `socialLinks` |
+| `safety/report`, `safety/queue`, `safety/act`, `moderation/` | Safety/admin tooling |
+| Story activity, mute story | UI strings exist; write route not confirmed |
+| Custom reactions | Flag only; route not confirmed |

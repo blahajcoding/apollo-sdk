@@ -11,6 +11,7 @@ export const PHASE1_READ_ONLY_TOOL_NAMES = [
   "apollo_get_me",
   "apollo_list_chats",
   "apollo_read_chat",
+  "apollo_list_sessions",
   "apollo_list_stories",
   "apollo_get_story_viewers",
   "apollo_list_events",
@@ -41,6 +42,7 @@ export const PHASE2_MUTATING_TOOL_NAMES = [
   "apollo_react_message",
   "apollo_unsend_message",
   "apollo_create_story",
+  "apollo_reshare_story",
   "apollo_delete_story",
   "apollo_add_friend",
   "apollo_accept_friend",
@@ -216,6 +218,14 @@ export function registerApolloReadTools(server: McpServer, client: ApolloClient)
         room,
       });
     },
+  );
+
+  server.tool(
+    "apollo_list_sessions",
+    "List signed-in Apollo sessions (GET /sessions). Returns { currentExpires, sessions, more }. This account's live list was empty, so session item fields are from the iOS decoder: id, expires, admin. Does not sign any session out.",
+    {},
+    readOnlyAnnotations,
+    async () => jsonResult(await client.listSessions()),
   );
 
   server.tool(
@@ -786,6 +796,25 @@ export function registerApolloMutatingTools(server: McpServer, client: ApolloCli
       });
       return jsonResult(resolvedSong ? { ...created, song: resolvedSong } : created);
     },
+  );
+
+  server.tool(
+    "apollo_reshare_story",
+    "Add someone's story to your story (POST /story-reshares { original, text, public, clientID }). text is the caption and is sent as an empty string when omitted. public is the audience and is required. The new story has image 0 and video 0, and embed is the original. It ends when the original ends. Returns { id, created, isPublic, mentions }. This creates a real story visible to the chosen audience.",
+    {
+      original: z.string().min(1).describe("Original story UUID to add to your story."),
+      text: z.string().optional().describe("Optional caption. Sent as an empty string when omitted."),
+      public: z.boolean().describe("Audience of the new story. true is public, false is friends. The iOS label is \"Same audience\"."),
+      clientID: z.string().min(1).optional().describe("Optional idempotency UUID. Generated when omitted."),
+    },
+    writeAnnotations,
+    async ({ original, text, public: isPublic, clientID }) =>
+      jsonResult(await client.reshareStory({
+        original,
+        public: isPublic,
+        ...(text !== undefined ? { text } : {}),
+        ...(clientID !== undefined ? { clientID } : {}),
+      })),
   );
 
   server.tool(

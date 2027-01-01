@@ -318,6 +318,18 @@ export interface AppState {
   conversationSettings?: boolean;
   messageEditing?: boolean;
   storyReshares?: boolean;
+  /** Build 65 flags. */
+  sessionControls?: boolean;
+  sharedUpvotes?: boolean;
+  storyActivity?: boolean;
+  customReactions?: boolean;
+  profileHandles?: boolean;
+  profileLinkOrder?: boolean;
+  notificationMutes?: unknown[];
+  storyWindow?: unknown;
+  moreCircle?: unknown;
+  morePublic?: unknown;
+  accountApolloAffiliated?: boolean;
 }
 
 /** FD#324 / FD#336 */
@@ -571,4 +583,43 @@ export interface GetStoryMediaOptions {
 /** The id of someone the API sent either as an id or as a profile. */
 export function personId(person: string | UserProfile): string {
   return typeof person === "string" ? person : person.id;
+}
+
+/** POST /story-reshares — add someone else's story to your story. */
+export interface ReshareStoryOptions {
+  /** Original story UUID. */
+  original: string;
+  /** Caption. The server requires the field; omitted captions are sent as an empty string. */
+  text?: string;
+  /**
+   * Audience of the new story. Required by the server ("Choose an original story and an audience.").
+   * The iOS app labels this "Same audience" and sends the chosen public flag.
+   */
+  public: boolean;
+  /** Idempotency UUID. Generated when omitted. */
+  clientID?: string;
+}
+
+/** Live 200 response of POST /story-reshares. Same shape as creating a story. */
+export interface ReshareStoryResponse {
+  id: string;
+  created?: Timestamp;
+  isPublic?: boolean;
+  mentions?: UserMention[];
+  [key: string]: unknown;
+}
+
+/** One signed-in session from GET /sessions. Field names come from the build 65 decoder. */
+export interface ApolloSession {
+  id: string;
+  expires?: Timestamp;
+  admin?: boolean;
+  [key: string]: unknown;
+}
+
+/** GET /sessions. Live response for this account had an empty sessions list. */
+export interface SessionsResponse {
+  currentExpires?: Timestamp;
+  sessions: ApolloSession[];
+  more?: boolean;
 }
