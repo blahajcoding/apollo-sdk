@@ -74,6 +74,8 @@ import type {
   ReshareStoryOptions,
   ReshareStoryResponse,
   SessionsResponse,
+  EndSessionsTarget,
+  EndSessionsResponse,
   DiscoverResponse,
   LinkAction,
   LoginRequest,
@@ -836,7 +838,7 @@ export class ApolloClient {
 
   /**
    * GET /sessions — list signed-in sessions. Read-only.
-   * Revoking sessions is POST /sessions/end and is not exposed, because it signs devices out.
+   * To sign sessions out, use endSessions().
    */
   async listSessions(): Promise<SessionsResponse> {
     const res = await this.transport.request<SessionsResponse>({
@@ -845,6 +847,41 @@ export class ApolloClient {
     });
     if (!res.data || !isRecord(res.data) || !Array.isArray(res.data.sessions)) {
       throw new Error("GET /sessions returned an invalid payload.");
+    }
+    return res.data;
+  }
+
+  /**
+   * POST /sessions/end — sign out one session { id }, every other session { others: true },
+   * or every session including the current one { all: true }. Exactly one target is required.
+   * Shape from iOS 1.0.2 (65). Not verified live.
+   */
+  async endSessions(target: EndSessionsTarget): Promise<EndSessionsResponse> {
+    if (!isRecord(target)) {
+      throw new Error("endSessions requires exactly one of { id }, { others: true }, or { all: true }.");
+    }
+    const t = target as Record<string, unknown>;
+    const keys = Object.keys(t);
+    let body: { id: string } | { others: true } | { all: true };
+    if (keys.length === 1 && keys[0] === "id") {
+      if (typeof t.id !== "string" || !t.id.trim()) {
+        throw new Error("endSessions requires id to be a non-empty session id.");
+      }
+      body = { id: t.id };
+    } else if (keys.length === 1 && keys[0] === "others" && t.others === true) {
+      body = { others: true };
+    } else if (keys.length === 1 && keys[0] === "all" && t.all === true) {
+      body = { all: true };
+    } else {
+      throw new Error("endSessions requires exactly one of { id }, { others: true }, or { all: true }.");
+    }
+    const res = await this.transport.request<EndSessionsResponse>({
+      method: "POST",
+      path: "/sessions/end",
+      body,
+    });
+    if (res.status === 304 || !isRecord(res.data)) {
+      throw new Error("POST /sessions/end returned an invalid payload. Check listSessions() before retrying, because the sign-out may have taken effect.");
     }
     return res.data;
   }

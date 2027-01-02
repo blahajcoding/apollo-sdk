@@ -921,13 +921,24 @@ Compared with build 17 (1.0.2). The build 65 binary is not encrypted (`cryptid` 
 - **Client:** `listSessions` / MCP `apollo_list_sessions`.
 - **Live 200:** `{ "currentExpires": 1801104043, "sessions": [], "more": false }`.
 - Build 65 decodes each session as `id`, `expires`, `admin`. The live list was empty, so those item fields were not observed.
-- Revoke is `POST /sessions/end` with one of `{ "others": true }`, `{ "all": true }`, or `{ "id": "<session-id>" }`. Not exposed and not called: it signs sessions out.
+- Revoke is described below.
+
+### Ending sessions — `POST /sessions/end`
+
+- **Status:** **Unverified live.** Recovered from iOS 1.0.2 (65); covered by offline unit tests only. No live request was sent.
+- **Client:** `endSessions(target)`. Signs devices out; they must sign in again.
+- **Body:** exactly one of:
+  - `{ "id": "<session-id>" }` — end one session. The id is sent as the string returned by `GET /sessions`. MCP: `apollo_end_session { sessionId }`.
+  - `{ "others": true }` — end every other session, including any not shown in the list, and keep the current one. MCP: `apollo_sign_out_other_sessions` (no arguments).
+  - `{ "all": true }` — end every session, including the current one. **Client-only.** Not exposed through MCP, because it would revoke the MCP server's own token and break the server.
+- The client rejects empty ids, false flags, unknown keys, and combinations of targets before sending.
+- Both MCP tools are destructive mutations and are excluded from read-only mode.
+- **Response:** the iOS app decodes the body as its generic `Reply` object, whose fields are all optional (`id`, `seq`, `created`, `replayed`, `isPublic`, and others). The app discards the decoded content. After `id` or `others`, it reloads `GET /sessions`; after `all`, it signs itself out locally. The exact JSON returned by the server is unknown. The SDK returns the received JSON object unchanged and does not require any particular field.
 
 ### Other build 65 surface not ported
 
 | Item | Why skipped |
 |---|---|
-| `POST /sessions/end` | Destructive session revoke |
 | `me/social/start`, `me/social/order`, `social/open/` | Social-link writes; profile reads for juni did not include `socialLinks` |
 | `safety/report`, `safety/queue`, `safety/act`, `moderation/` | Safety/admin tooling |
 | Story activity, mute story | UI strings exist; write route not confirmed |

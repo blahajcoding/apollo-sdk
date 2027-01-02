@@ -623,3 +623,17 @@ export interface SessionsResponse {
   sessions: ApolloSession[];
   more?: boolean;
 }
+
+/** POST /sessions/end target. Exactly one variant: a specific session, every other session, or every session. */
+export type EndSessionsTarget =
+  | { id: string; others?: never; all?: never }
+  | { id?: never; others: true; all?: never }
+  | { id?: never; others?: never; all: true };
+
+/**
+ * Build 65 decodes POST /sessions/end as its generic Reply object, in which every field is optional.
+ * The app discards the decoded content. Which fields the server actually returns is unverified.
+ */
+export type EndSessionsResponse = ApiReply & {
+  ok?: boolean;
+};

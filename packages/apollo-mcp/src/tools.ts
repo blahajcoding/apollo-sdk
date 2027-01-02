@@ -43,6 +43,8 @@ export const PHASE2_MUTATING_TOOL_NAMES = [
   "apollo_unsend_message",
   "apollo_create_story",
   "apollo_reshare_story",
+  "apollo_end_session",
+  "apollo_sign_out_other_sessions",
   "apollo_delete_story",
   "apollo_add_friend",
   "apollo_accept_friend",
@@ -815,6 +817,36 @@ export function registerApolloMutatingTools(server: McpServer, client: ApolloCli
         ...(text !== undefined ? { text } : {}),
         ...(clientID !== undefined ? { clientID } : {}),
       })),
+  );
+
+  server.tool(
+    "apollo_end_session",
+    "Signs a device out of Apollo: ends the one Apollo session given by sessionId (POST /sessions/end { id }). That device will have to sign in again. Get the id from apollo_list_sessions. Only call this when the user explicitly asks to sign that session out. Signing out every session including the current one ({ all: true }) is client-only and is not available through MCP. Built from the iOS app; not verified live.",
+    {
+      sessionId: z.string().trim().min(1).describe("Id of the other Apollo session to sign out, from apollo_list_sessions."),
+    },
+    destructiveAnnotations,
+    async (args) => {
+      if (!args || Object.keys(args).some((k) => k !== "sessionId")) {
+        throw new Error("apollo_end_session accepts only sessionId. Signing out all sessions is client-only.");
+      }
+      const result = await client.endSessions({ id: args.sessionId });
+      return jsonResult({ sessionId: args.sessionId, response: result, message: "The requested Apollo session was signed out." });
+    },
+  );
+
+  server.tool(
+    "apollo_sign_out_other_sessions",
+    "Signs devices out of Apollo: ends every other Apollo session, including sessions not shown by apollo_list_sessions, while keeping this client's current session (POST /sessions/end { others: true }). Those devices will have to sign in again. Only call this when the user explicitly asks to sign out all other sessions. Signing out every session including the current one ({ all: true }) is client-only and is not available through MCP, because it would revoke the server's own token. Built from the iOS app; not verified live.",
+    {},
+    destructiveAnnotations,
+    async (args) => {
+      if (args && Object.keys(args).length > 0) {
+        throw new Error("apollo_sign_out_other_sessions accepts no arguments. Signing out all sessions is client-only.");
+      }
+      const result = await client.endSessions({ others: true });
+      return jsonResult({ response: result, message: "All other Apollo sessions were signed out." });
+    },
   );
 
   server.tool(

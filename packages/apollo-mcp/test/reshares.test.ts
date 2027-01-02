@@ -11,7 +11,7 @@ describe("apollo-mcp story reshares and sessions (offline mocked fetch)", () => 
   it("registers the new tools and sends the reshare body", async () => {
     assert.ok(ALL_TOOL_NAMES.includes("apollo_reshare_story"));
     assert.ok(ALL_TOOL_NAMES.includes("apollo_list_sessions"));
-    assert.equal(ALL_TOOL_NAMES.length, 92);
+    assert.equal(ALL_TOOL_NAMES.length, 94);
 
     const calls: Array<{ path: string; method: string; body?: unknown }> = [];
     const client = new ApolloClient({

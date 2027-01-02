@@ -27,7 +27,7 @@ Every HTTP call site across `FUN_1005531d4` (JSON request), `FUN_100552fd0` (for
 | `chatPins` | `true` | **Supported** | `pinChat`, `unpinChat` |
 | `conversationSettings` | `true` | **Supported** | `muteChat`, `markChatRead`, `markChatUnread`, `clearChat` |
 | `musicEnabled` | `false` | **Ported now** | `browseMusic`, `getMusicPreview`, `fetchMusicClip` (server returns 503 while disabled) |
-| `sessionControls` | `true` | **Ported (read) in build 65** | `listSessions` / `apollo_list_sessions`: `GET /sessions`. Revoke `POST /sessions/end` skipped |
+| `sessionControls` | `true` | **Ported in build 65** | `listSessions` / `apollo_list_sessions`: `GET /sessions`. `endSessions` / `apollo_end_session`, `apollo_sign_out_other_sessions`: `POST /sessions/end` (unverified live; `all` is client-only) |
 | `sharedUpvotes` | `true` | **Ported now** | `voteStory` / `apollo_vote_story` |
 | `profileHandles` | `true` | **Supported** | `username` on profiles, `findUser`, `setProfile` |
 | `accountVerified` | `false` | **Supported (read)** | Preserved in `/state` |
@@ -183,7 +183,7 @@ New Swift sources: `AccountAccess.swift`, `AdminTools.swift`, `FriendNotes.swift
 |---|---|---|
 | `POST /story-reshares` `{ original, text, public, clientID }` | 65 | Ported |
 | `GET /sessions` | 65 | Ported (read) |
-| `POST /sessions/end` `{ others }` / `{ all }` / `{ id }` | 65 | Skipped, signs sessions out |
+| `POST /sessions/end` `{ others }` / `{ all }` / `{ id }` | 65 | Ported `endSessions`; MCP `apollo_end_session` and `apollo_sign_out_other_sessions`. `all` is client-only. **Unverified live** (unit tests only) |
 | `me/social/start`, `me/social/order`, `social/open/` | 65 | Skipped, social links |
 | `safety/report`, `safety/queue`, `safety/act`, `moderation/` | 65 | Skipped, safety/admin |
 | `/notifications` | 65 | Existing notification tools cover the known notification routes |
