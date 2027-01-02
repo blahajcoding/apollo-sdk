@@ -191,3 +191,7 @@ New Swift sources: `AccountAccess.swift`, `AdminTools.swift`, `FriendNotes.swift
 | Flags `sessionControls`, `sharedUpvotes`, `storyActivity`, `customReactions`, `profileHandles`, `profileLinkOrder`, `notificationMutes`, `storyWindow` | 65 | Typed on `AppState` where added; shared upvotes, profile handles, chat pin/mute, message editing, and note replies were already in the SDK |
 | Story `embed` | already readable | unchanged |
 | Message `editCount`, `noteReply` | already ported | unchanged |
+
+## MCP write rate limits
+
+All MCP write tools are registered through `rateLimitedServer` in `packages/apollo-mcp/src/rate-limit.ts`. The limiter is shared by the whole process and stores sliding windows in memory. Reads are unlimited. Defaults: 6 messages/minute/room, 20 messages/minute overall, 3 identical normalized texts/10 minutes, 15 new recipients/hour, 20 friend requests/hour, and 30 other writes/minute. See the README for configuration. These limits are enforced by this MCP server only; they don't change Apollo's own server-side limits.

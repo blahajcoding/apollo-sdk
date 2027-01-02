@@ -1,3 +1,4 @@
+import { rateLimitedServer, type WriteRateLimiter } from "./rate-limit.js";
 import fs from "node:fs/promises";
 import { readMp4Duration } from "@blahajcoding/apollo-client";
 import { prepareVoiceAudio, readVoiceInput, transcribeVoice } from "./audio.js";
@@ -638,7 +639,16 @@ export function registerApolloReadTools(server: McpServer, client: ApolloClient)
 /**
  * Registers Phase 2 mutating Apollo Social MCP tools (messaging, stories, friends, profile).
  */
-export function registerApolloMutatingTools(server: McpServer, client: ApolloClient): void {
+/** Registers every write tool behind the process-wide write rate limiter. */
+export function registerApolloMutatingTools(
+  server: McpServer,
+  client: ApolloClient,
+  limiter?: WriteRateLimiter,
+): void {
+  registerUnlimitedMutatingTools(rateLimitedServer(server, client, limiter), client);
+}
+
+function registerUnlimitedMutatingTools(server: McpServer, client: ApolloClient): void {
   const writeAnnotations = {
     readOnlyHint: false,
     destructiveHint: false,
@@ -1582,7 +1592,7 @@ export function registerApolloMutatingTools(server: McpServer, client: ApolloCli
 /**
  * Registers all Apollo Social MCP tools (Phase 1 read-only + Phase 2/3 mutating).
  */
-export function registerApolloTools(server: McpServer, client: ApolloClient): void {
+export function registerApolloTools(server: McpServer, client: ApolloClient, limiter?: WriteRateLimiter): void {
   registerApolloReadTools(server, client);
-  registerApolloMutatingTools(server, client);
+  registerApolloMutatingTools(server, client, limiter);
 }

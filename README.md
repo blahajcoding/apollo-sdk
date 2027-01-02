@@ -172,6 +172,29 @@ node packages/apollo-mcp/dist/src/index.js --http
 | `APOLLO_WHISPER_MODEL` | `base` | Downloaded faster-whisper model used for local transcription |
 | `APOLLO_FFMPEG`, `APOLLO_FFPROBE` | `ffmpeg`, `ffprobe` | Commands used to inspect and convert outgoing voice messages |
 
+### Write rate limits
+
+The MCP server limits write tools to prevent spam. Read tools are unlimited. State is kept in memory and shared by all stdio and HTTP sessions in the same process; restarting the server resets it. All limits use sliding windows.
+
+| Limit | Default | Override variable |
+|---|---|---|
+| Messages per minute per room | 6 | `APOLLO_MCP_LIMIT_MESSAGES_PER_ROOM_PER_MINUTE` |
+| Messages per minute overall | 20 | `APOLLO_MCP_LIMIT_MESSAGES_PER_MINUTE` |
+| Identical messages per 10 minutes, across all rooms | 3 | `APOLLO_MCP_LIMIT_DUPLICATE_MESSAGES` |
+| New recipients per hour | 15 | `APOLLO_MCP_LIMIT_NEW_RECIPIENTS_PER_HOUR` |
+| Friend requests per hour | 20 | `APOLLO_MCP_LIMIT_FRIEND_REQUESTS_PER_HOUR` |
+| Other writes per minute overall | 30 | `APOLLO_MCP_LIMIT_OTHER_WRITES_PER_MINUTE` |
+
+- **Messages:** `apollo_send_message` (text, GIFs, photos and view-once photos), voice and video messages, story and note replies, message edits, sending stories to friends, story collaboration invitations, and Blasts. Sending a story or a collaboration invitation to several friends counts once per friend. A Blast, which Apollo allows once a week, counts as one overall message and doesn't use the new-recipient allowance.
+- **Identical messages:** text is lowercased and whitespace is collapsed before comparing. Messages without text aren't compared.
+- **New recipients:** a room or user that this server process hasn't messaged in the last 24 hours. After a restart, the first message to each recipient counts as new.
+- **Friend requests:** `apollo_add_friend`. Accepting, declining and removing friends count as other writes.
+- **Other writes:** every remaining write tool, including stories, notes, reactions, events and chat housekeeping such as marking a chat read.
+
+When a limit is reached, the tool returns `isError: true` with a message such as `Rate limited: 6 messages per minute per room. Try again in 12 seconds.` Requests aren't queued. Rejected calls don't consume any allowance. A call that passes the limits is counted before it's sent to Apollo, even if Apollo then returns an error.
+
+Set `APOLLO_MCP_RATE_LIMITS=off` to disable all limits. Set an individual override to a positive integer to change that limit, or to `off` to disable just that limit. Restart the server after changing these variables.
+
 ## Develop
 
 ```bash

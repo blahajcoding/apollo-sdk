@@ -8,6 +8,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createApolloHttpServer } from "./http-server.js";
 import { registerApolloReadTools, registerApolloTools } from "./tools.js";
+import { sharedWriteRateLimiter } from "./rate-limit.js";
 
 async function resolveSessionToken(baseUrl: string): Promise<string> {
   const envToken = process.env.APOLLO_SESSION_TOKEN?.trim();
@@ -56,6 +57,8 @@ async function main(): Promise<void> {
 
   const token = await resolveSessionToken(baseUrl);
   const client = new ApolloClient({ token, baseUrl });
+  // Read and validate rate-limit configuration once for the whole process.
+  sharedWriteRateLimiter();
   const readOnly = process.argv.includes("--read-only") || process.env.APOLLO_READ_ONLY === "1";
   const httpMode = process.argv.includes("--http") || process.env.APOLLO_MCP_HTTP === "1";
 
