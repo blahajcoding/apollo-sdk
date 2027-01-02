@@ -169,6 +169,8 @@ All Phase 2 endpoints below were recovered from `decompiled_all.c` and verified 
   - `"remove"`: cancel outgoing request, decline incoming request, or remove an existing friend.
 - **Response:** `{ "ok": true }`.
 
+- **Pending requests:** `GET /state` → `incoming` and `outgoing` are arrays of user profiles. Verified live (read-only): each has `id`, `username` and `name`, and no request timestamp. `listFriendRequests` / `apollo_list_friend_requests` return `{ incoming, outgoing }` with `{ userId, username, name, created? }`. For an incoming request, `created` is taken from the profile if present, otherwise from the newest `notifications[]` item with `kind: "request"` and the same actor (Unix seconds). Otherwise it is omitted.
+
 ### 17. `PUT /me` (Update Profile / Avatar — `apollo_set_profile`)
 - **Status:** **Verified live (200 OK)**
 - **Request body:** `{ "name": "nib", "username": "nib", "birthday": "YYYY-MM-DD", "avatar"?: "<base64-jpeg>" }`

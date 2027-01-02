@@ -27,6 +27,7 @@ export const PHASE1_READ_ONLY_TOOL_NAMES = [
   "apollo_get_group_invite_link",
   "apollo_get_group_photo",
   "apollo_list_blocked_users",
+  "apollo_list_friend_requests",
   "apollo_get_chat_activity",
   "apollo_get_story_detail",
   "apollo_get_voice_message",
@@ -516,6 +517,16 @@ export function registerApolloReadTools(server: McpServer, client: ApolloClient)
     {},
     readOnlyAnnotations,
     async () => storyToolResult(async () => ({ blocked: await client.listBlockedUsers() })),
+  );
+
+  server.tool(
+    "apollo_list_friend_requests",
+    "List pending Apollo Social friend requests (GET /state, incoming and outgoing arrays). Returns { incoming, outgoing }, each entry { userId, username, name, created? }. created is included when available; for incoming requests it may come from the matching request notification (Unix seconds). Use userId with apollo_accept_friend or apollo_decline_friend.",
+    {
+      forceRefresh: z.boolean().optional().describe("Set true to bypass the cached ETag and fetch a fresh state snapshot."),
+    },
+    readOnlyAnnotations,
+    async ({ forceRefresh }) => storyToolResult(() => client.listFriendRequests({ forceRefresh })),
   );
 
   server.tool(

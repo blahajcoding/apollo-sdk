@@ -37,8 +37,8 @@ describe("apollo-mcp conversation controls (offline mocked fetch)", () => {
     };
     const ro = collect(true);
     const all = collect(false);
-    assert.equal(ALL_TOOL_NAMES.length, 94);
-    assert.equal(all.size, 94);
+    assert.equal(ALL_TOOL_NAMES.length, 95);
+    assert.equal(all.size, 95);
     assert.ok(ro.has("apollo_list_blocked_users"));
     for (const name of [
       "apollo_pin_chat",

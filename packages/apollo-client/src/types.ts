@@ -235,6 +235,19 @@ export interface MeetupEvent {
   coverRevision?: number;
 }
 
+export interface FriendRequest {
+  userId: string;
+  username: string | null;
+  name: string | null;
+  /** Present only when the request or a matching request notification has a time. */
+  created?: Timestamp;
+}
+
+export interface FriendRequests {
+  incoming: FriendRequest[];
+  outgoing: FriendRequest[];
+}
+
 /** FD#250 / FD#260 */
 export interface NotificationItem {
   id: string | number;

@@ -1,3 +1,4 @@
+import type { FriendRequest, FriendRequests, Timestamp } from "./types.js";
 import { parseAppleMusicSongLink } from "./song-links.js";
 import crypto from "node:crypto";
 import * as groups from "./groups.js";
@@ -1080,6 +1081,40 @@ export class ApolloClient {
     return state.blocked ?? [];
   }
 
+  /** GET /state — list pending incoming and outgoing friend requests. */
+  async listFriendRequests(options: { forceRefresh?: boolean } = {}): Promise<FriendRequests> {
+    const state = await this.ensureState(options);
+    const times = new Map<string, Timestamp>();
+    for (const n of state.notifications ?? []) {
+      if (!n || n.kind !== "request") continue;
+      const actor = isRecord(n.actor) ? n.actor.id : n.actor;
+      if (typeof actor !== "string" || (typeof n.created !== "number" && typeof n.created !== "string")) continue;
+      const previous = times.get(actor);
+      if (previous === undefined || (typeof previous === "number" && typeof n.created === "number" && n.created > previous)) {
+        times.set(actor, n.created);
+      }
+    }
+    const convert = (list: unknown, incoming: boolean): FriendRequest[] => {
+      if (!Array.isArray(list)) return [];
+      const result: FriendRequest[] = [];
+      for (const u of list) {
+        if (!isRecord(u) || typeof u.id !== "string" || !u.id) continue;
+        const item: FriendRequest = {
+          userId: u.id,
+          username: typeof u.username === "string" ? u.username : null,
+          name: typeof u.name === "string" ? u.name : null,
+        };
+        const direct = [u.created, u.createdAt, u.requestedAt].find(
+          (v): v is string | number => typeof v === "string" || typeof v === "number",
+        );
+        const created = direct ?? (incoming ? times.get(u.id) : undefined);
+        if (created !== undefined) item.created = created;
+        result.push(item);
+      }
+      return result;
+    };
+    return { incoming: convert(state.incoming, true), outgoing: convert(state.outgoing, false) };
+  }
   /** GET /stories/{storyId}/viewers — list users who viewed one of your stories. */
   async getStoryViewers(storyId: string): Promise<StoryViewersResponse> {
     const normalizedId = encodeURIComponent(storyId);
